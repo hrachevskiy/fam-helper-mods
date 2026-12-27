@@ -1,5 +1,21 @@
 {
  "libs": {
+  "hotkeys": [
+   {
+    "path": "files/mimgui_hotkeys.lua",
+    "to": "lib/mimgui_hotkeys.lua",
+    "size": 6024,
+    "sha256": "9593e73c8f5e94ff1235336c03091f50789a0419142c2fb5b98770252c8e0ff3"
+   }
+  ],
+  "fa5": [
+   {
+    "path": "files/fAwesome5.lua",
+    "to": "lib/fAwesome5.lua",
+    "size": 41642,
+    "sha256": "2b2c5c610885938b438c32cfaa08dd84aeaa227d6d463d11db0cef000e6b8036"
+   }
+  ],
   "item-names": [
    {
     "path": "files/item_names.lua",
@@ -37,6 +53,75 @@
  },
  "mods": [
   {
+   "key": "gametweaker",
+   "name": "GameTweaker",
+   "icon": "BOLT",
+   "short": "Поднимает FPS и чинит саму игру: прорисовка, эффекты, погода, интерфейс.",
+   "points": [
+    "Отключает лишние эффекты, тени и размытие",
+    "Меняет дальность прорисовки, снимает ограничение FPS",
+    "Чинит чёрные дороги, квадратную воду и другие баги",
+    "Настройки: /gmenu или Alt + J"
+   ],
+   "author": "Gorskin",
+   "version": "1.5.2-1",
+   "files": [
+    {
+     "path": "files/GameTweaker.lua",
+     "to": "lib/pride_fam/mods/GameTweaker.lua",
+     "size": 570660,
+     "sha256": "b1b082a7b33a129afb1295507692068818e78d2633339d92e52817127409b7d4"
+    },
+    {
+     "path": "files/fa-solid-900.ttf",
+     "to": "lib/pride_fam/mods/gametweaker/fa-solid-900.ttf",
+     "size": 191832,
+     "sha256": "9313de7304bef452ff5ac93e0f9ca48c3971d2fbb502c3fa1e2c2ea1f91ad853"
+    },
+    {
+     "path": "files/logo0.jpg",
+     "to": "lib/pride_fam/mods/gametweaker/logo0.jpg",
+     "size": 7214,
+     "sha256": "0495f3efec5a409a5558fa3c7a4a338c8b981a6958f6cd31ed4216012e49f228"
+    },
+    {
+     "path": "files/logo1.jpg",
+     "to": "lib/pride_fam/mods/gametweaker/logo1.jpg",
+     "size": 10178,
+     "sha256": "eb0b17922901fc8c6ea4a5594829ca6234537be4e12eea6d984812ed290ad6b5"
+    },
+    {
+     "path": "files/logo2.jpg",
+     "to": "lib/pride_fam/mods/gametweaker/logo2.jpg",
+     "size": 9653,
+     "sha256": "4ee3b7f0745bcbf8b5e8b21b62222485de8bf05cf0d38d12226e9c137a77ace3"
+    },
+    {
+     "path": "files/logo3.jpg",
+     "to": "lib/pride_fam/mods/gametweaker/logo3.jpg",
+     "size": 8617,
+     "sha256": "d68028e08a8e2e573fd9f73a4928f7332b4e4bd19c656f6a3463e218f55f29f1"
+    },
+    {
+     "path": "files/logo4.jpg",
+     "to": "lib/pride_fam/mods/gametweaker/logo4.jpg",
+     "size": 8187,
+     "sha256": "248ee2a289583ff734506b8d22ae52daa4f77632d7cd436ece3ec7dee403639d"
+    }
+   ],
+   "libs": [
+    "hotkeys",
+    "fa5"
+   ],
+   "open": "/gmenu",
+   "warn": "Мод меняет память игры. Включай функции по одной и проверяй, что игра не вылетает.",
+   "twins": [
+    "GAMETWEAKER.lua",
+    "GameTweaker.lua"
+   ],
+   "cat": "fps"
+  },
+  {
    "key": "inventory",
    "name": "Лёгкий инвентарь",
    "icon": "FEATHER",
@@ -69,7 +154,41 @@
     "sha256": "1cf43fc990d80bed5ffaf69c6e0585c31d34742cb1c85a1d935d32490eabbb9a",
     "w": 860,
     "h": 503
-   }
+   },
+   "cat": "fps"
+  },
+  {
+   "key": "legacy",
+   "name": "Старая Аризона",
+   "icon": "CLOCK_ROTATE_LEFT",
+   "short": "Возвращает старый вид игры и убирает лишнюю графику.",
+   "points": [
+    "Настройки: /lg",
+    "Старые диалоги, TAB, ники, пауза и таблички домов",
+    "Убирает постэффекты, скайбокс, воду и тени Аризоны",
+    "Скрывает значок микрофона",
+    "Всё по отдельным галочкам, сначала всё выключено"
+   ],
+   "author": "сборка разных авторов, имена в окне мода",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/ArizonaLegacy.lua",
+     "to": "lib/pride_fam/mods/ArizonaLegacy.lua",
+     "size": 161255,
+     "sha256": "e3f02e675d0d9c487a3a00e9329db9d78d4ef8d3ba5fdbe2106084af650bd0e4"
+    }
+   ],
+   "libs": [
+    "arizona-events"
+   ],
+   "open": "/lg",
+   "warn": "Мод меняет память игры. Если после обновления Аризоны игра начнёт вылетать, выключи его первым.",
+   "twins": [
+    "Arizona Legacy",
+    "arizona_legacy.lua"
+   ],
+   "cat": "fps"
   },
   {
    "key": "autostack",
@@ -95,32 +214,200 @@
     "Inventory AutoStack",
     "InvetoryItemsStack.lua",
     "InventoryItemsStack.lua"
-   ]
+   ],
+   "cat": "inv"
   },
   {
-   "key": "chatsearch",
-   "name": "Поиск по чату",
+   "key": "inventoryplus",
+   "name": "Поиск по складам",
    "icon": "MAGNIFYING_GLASS",
-   "short": "Ctrl + F в открытом чате: находит и подсвечивает сообщения.",
+   "short": "Поиск, сортировка и названия предметов в лавке, шкафу, складе и багажнике.",
    "points": [
-    "Открой чат и нажми Ctrl + F или на лупу рядом со строкой ввода",
-    "Enter - предыдущее совпадение, Ctrl + Enter - следующее",
-    "Меняет сам чат Аризоны: после обновления игры может временно не работать"
+    "Строка поиска прямо в окне",
+    "Сортировка по алфавиту",
+    "«Забрать всё» одной кнопкой",
+    "Кнопка MAX и сумма «Итого» при покупке"
    ],
-   "author": "не указан",
-   "version": "1.0-1",
+   "author": "ArzHub",
+   "version": "2.9.1-1",
    "files": [
     {
-     "path": "files/ChatSearch.lua",
-     "to": "lib/pride_fam/mods/ChatSearch.lua",
-     "size": 20528,
-     "sha256": "858da4e9e6585497a956432d363e5bbde4dc98a9de31e8a2f248ddcc91901394"
+     "path": "files/InventoryPlus.lua",
+     "to": "lib/pride_fam/mods/InventoryPlus.lua",
+     "size": 60090,
+     "sha256": "380750aabcff4b2cb84173b3d4ce9760fdb66831ca02cc3b8b180ab9041135b2"
     }
    ],
    "twins": [
-    "ChatSearch",
-    "ChatSearch.lua"
-   ]
+    "Inventory Plus",
+    "[ArzHub] Inventory Plus.lua",
+    "[TheMY3] Inventory Plus.lua"
+   ],
+   "cat": "inv"
+  },
+  {
+   "key": "craft",
+   "name": "Счётчик крафта",
+   "icon": "CHART_COLUMN",
+   "short": "Показывает на экране, как идёт крафт: удачи, неудачи, траты, сколько осталось.",
+   "points": [
+    "Включается сам, когда начинаешь крафтить",
+    "Итог приходит в чат",
+    "История всех крафтов с поиском"
+   ],
+   "author": "ArzHub",
+   "version": "1.5.1-1",
+   "files": [
+    {
+     "path": "files/CraftCounter.lua",
+     "to": "lib/pride_fam/mods/CraftCounter.lua",
+     "size": 32126,
+     "sha256": "90f0cbd42a98744a39fde0ec1b1e88254831d895a2d253476828942db576d6eb"
+    }
+   ],
+   "actions": [
+    {
+     "label": "История крафтов",
+     "cmd": "/cchistory",
+     "icon": "CLOCK_ROTATE_LEFT"
+    }
+   ],
+   "twins": [
+    "Craft Counter",
+    "[ArzHub] Craft Counter.lua",
+    "[TheMY3] CraftCounter.lua"
+   ],
+   "cat": "inv"
+  },
+  {
+   "key": "radar",
+   "name": "Радар автобазара",
+   "icon": "CAR",
+   "short": "Выставили машину - сразу видно где, за сколько и дешевле ли она средней.",
+   "points": [
+    "Карточка на экране: модель, цена, ТТ или не ТТ, средняя",
+    "Большая красная метка над табличкой, висит 20 секунд",
+    "Та же информация строкой в чат, её видишь только ты",
+    "Средние берутся из скана автобазара в разделе «Цены»"
+   ],
+   "author": "hrachevskiy, идея ABarz (pechkin)",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/AutoRadar.lua",
+     "to": "lib/pride_fam/mods/AutoRadar.lua",
+     "size": 24321,
+     "sha256": "9deda61f3116a59c9a8ef0e3a6ad04d3bf2e415f412417a76df05ddd414f303e"
+    }
+   ],
+   "options": [
+    {
+     "key": "card",
+     "label": "Карточка на экране",
+     "default": true
+    },
+    {
+     "key": "mark",
+     "label": "Красная метка",
+     "default": true
+    },
+    {
+     "key": "chat",
+     "label": "Писать в чат",
+     "default": true
+    },
+    {
+     "key": "sound",
+     "label": "Звук",
+     "default": true
+    },
+    {
+     "key": "cheap",
+     "label": "Только дешевле средней",
+     "desc": "машины без средней цены тоже не покажет",
+     "default": false
+    },
+    {
+     "key": "tt",
+     "label": "Только с ТТ",
+     "default": false
+    }
+   ],
+   "optTitle": "Что показывать",
+   "optHint": "Меняется сразу, перезапускать ничего не нужно.",
+   "twins": [
+    "ABarz",
+    "abarz1.6.lua",
+    "AutoRadar.lua",
+    "Auto Radar"
+   ],
+   "cat": "trade"
+  },
+  {
+   "key": "invsell",
+   "name": "Быстрая скупка",
+   "icon": "CART_SHOPPING",
+   "short": "Продаёт в чужую лавку одним кликом по предмету в твоём инвентаре.",
+   "points": [
+    "Открой чужую лавку, вкладка «Скупка»",
+    "Кликни по предмету у себя - сразу откроется окно продажи по лучшей цене",
+    "На вкладке с товарами появится поиск по названию или ID"
+   ],
+   "author": "andergr0ynd",
+   "version": "1.8-1",
+   "files": [
+    {
+     "path": "files/InvSell.lua",
+     "to": "lib/pride_fam/mods/InvSell.lua",
+     "size": 20616,
+     "sha256": "9043b7acb0be1e5d37ab9031dbf67a0e7d95380bef39fe82d104c6eba18615f5"
+    }
+   ],
+   "libs": [
+    "item-names"
+   ],
+   "twins": [
+    "InvSell",
+    "inventar.lua",
+    "InvSell.lua"
+   ],
+   "cat": "trade"
+  },
+  {
+   "key": "caseopener",
+   "name": "Открытие кейсов",
+   "icon": "GIFT",
+   "short": "Открывает обычные кейсы быстрее и считает, что выпало.",
+   "points": [
+    "Открой кейс - панель появится сама",
+    "Пробел вместо мыши, без анимации",
+    "Режим «Авто»: сам забирает или раскалывает по твоим правилам",
+    "Журнал всего, что выпало"
+   ],
+   "author": "ArzHub",
+   "version": "2.3.1-1",
+   "files": [
+    {
+     "path": "files/CaseOpener.lua",
+     "to": "lib/pride_fam/mods/CaseOpener.lua",
+     "size": 98328,
+     "sha256": "17ba0926e22b54782e016f53358905d4551b80aebf8dc15077c838757073ffac"
+    }
+   ],
+   "actions": [
+    {
+     "label": "Журнал и правила",
+     "cmd": "/caselogs",
+     "icon": "CLIPBOARD_LIST"
+    }
+   ],
+   "warn": "В режиме «Авто» действия делает скрипт. Спроси у администрации, можно ли так на вашем сервере. Расколотый предмет не вернуть.",
+   "twins": [
+    "Case Opener",
+    "[ArzHub] Case Opener.lua",
+    "[TheMY3] Case Opener.lua"
+   ],
+   "cat": "auto"
   },
   {
    "key": "autogg",
@@ -151,7 +438,154 @@
     "AutoGG",
     "AutoGGv2.lua",
     "AutoGG.lua"
-   ]
+   ],
+   "cat": "auto"
+  },
+  {
+   "key": "mmt",
+   "name": "MMT: майнинг-ферма",
+   "icon": "MICROCHIP",
+   "short": "Помощник для видеокарт, теплиц и майнера.",
+   "points": [
+    "Сбор крипты, заливка охлаждайки, включение карт",
+    "Улучшение видеокарт с учётом смазки",
+    "Журналы и графики сбора"
+   ],
+   "author": "Sand (@Mister_Sand)",
+   "version": "2.2-1",
+   "files": [
+    {
+     "path": "files/MMT.lua",
+     "to": "lib/pride_fam/mods/MMT.lua",
+     "size": 391224,
+     "sha256": "d0d4e69bd052a04a420567638c9ce1f20dde0ead484ef76502d97d96da896663"
+    }
+   ],
+   "open": "/mmt",
+   "warn": "Действия делает скрипт, а не ты. Спроси у администрации, можно ли так на вашем сервере.",
+   "twins": [
+    "MMT | Mining Tool",
+    "MMT.lua"
+   ],
+   "cat": "auto"
+  },
+  {
+   "key": "guards",
+   "name": "Охранники",
+   "icon": "USER_SHIELD",
+   "short": "Сам призывает и кормит личных охранников.",
+   "points": [
+    "Призыв при входе в игру и за минуту до зарплаты",
+    "Автокормление по таймеру",
+    "Сначала в окне мода нажми «Получить список охранников» и выбери своего"
+   ],
+   "author": "yargoff, @nahmnenick008",
+   "version": "1.5.1.4",
+   "files": [
+    {
+     "path": "files/AutoInteractionSecurities.lua",
+     "to": "lib/pride_fam/mods/AutoInteractionSecurities.lua",
+     "size": 46520,
+     "sha256": "f8ed2ff76c79c33a0a45ab932e57846390402118e0e93e309e48f8680d4bc186"
+    }
+   ],
+   "open": "/ais",
+   "warn": "Действия делает скрипт, а не ты. Спроси у администрации, можно ли так на вашем сервере.",
+   "twins": [
+    "{e6953e}Auto-Interaction Securities {ffffff}by @nahmnenick008",
+    "Auto-Interaction_Securities_1_5_1_4.lua"
+   ],
+   "cat": "auto"
+  },
+  {
+   "key": "talon",
+   "name": "Обмен талонов",
+   "icon": "TICKET",
+   "short": "Сам меняет гражданские талоны на AZ, пока они не кончатся.",
+   "points": [
+    "Встань у места обмена и нажми кнопку",
+    "Кончились талоны - остановится сам"
+   ],
+   "author": "не указан",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/TalonAuto.lua",
+     "to": "lib/pride_fam/mods/TalonAuto.lua",
+     "size": 3438,
+     "sha256": "708f68d66104bdd05271b87a75f4ad0a7b259bec3d0cfdd3e0ac69543d436cb6"
+    }
+   ],
+   "actions": [
+    {
+     "label": "Запустить / остановить",
+     "cmd": "/talon",
+     "icon": "PLAY"
+    }
+   ],
+   "warn": "Действия делает скрипт, а не ты. Спроси у администрации, можно ли так на вашем сервере. Пока он включён, не открывай другие диалоги: он нажимает в них сам.",
+   "twins": [
+    "az.lua"
+   ],
+   "cat": "auto"
+  },
+  {
+   "key": "ghetto",
+   "name": "Гетто: метки и граффити",
+   "icon": "FLAG",
+   "short": "Показывает на карте семена и закладки, на экране - граффити.",
+   "points": [
+    "Метки на обычной карте",
+    "Линии до граффити и закладок рядом",
+    "Авто-граффити само нажимает кнопки при закраске"
+   ],
+   "author": "не указан",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/Ghetto.lua",
+     "to": "lib/pride_fam/mods/Ghetto.lua",
+     "size": 10296,
+     "sha256": "5d0c671604352dd435545cf491cc945fa1271d3830212529920b17ac08e15fdd"
+    }
+   ],
+   "options": [
+    {
+     "key": "seeds",
+     "label": "Семена на карте",
+     "default": true
+    },
+    {
+     "key": "drags",
+     "label": "Закладки на карте",
+     "default": true
+    },
+    {
+     "key": "graf",
+     "label": "Линии до граффити",
+     "default": false
+    },
+    {
+     "key": "stash",
+     "label": "Линии до закладок",
+     "default": false
+    },
+    {
+     "key": "auto",
+     "label": "Авто-граффити",
+     "desc": "скрипт кликает за тебя",
+     "default": false
+    }
+   ],
+   "optTitle": "Что показывать",
+   "optHint": "Меняется сразу.",
+   "warn": "Линии и авто-граффити дают преимущество, админы могут посчитать их читом. Спроси разрешение, прежде чем включать.",
+   "twins": [
+    "ghetto.lua",
+    "GhettoMAP (1).lua",
+    "GhettoMAP.lua"
+   ],
+   "cat": "ghetto"
   },
   {
    "key": "capture",
@@ -222,61 +656,115 @@
     "Capture Opener",
     "CAPTURE_OPENER_coins.lua",
     "CaptureOpener.lua"
-   ]
+   ],
+   "cat": "ghetto"
   },
   {
-   "key": "guards",
-   "name": "Охранники",
-   "icon": "USER_SHIELD",
-   "short": "Сам призывает и кормит личных охранников.",
+   "key": "chatsearch",
+   "name": "Поиск по чату",
+   "icon": "MAGNIFYING_GLASS",
+   "short": "Ctrl + F в открытом чате: находит и подсвечивает сообщения.",
    "points": [
-    "Призыв при входе в игру и за минуту до зарплаты",
-    "Автокормление по таймеру",
-    "Сначала в окне мода нажми «Получить список охранников» и выбери своего"
+    "Открой чат и нажми Ctrl + F или на лупу рядом со строкой ввода",
+    "Enter - предыдущее совпадение, Ctrl + Enter - следующее",
+    "Меняет сам чат Аризоны: после обновления игры может временно не работать"
    ],
-   "author": "yargoff, @nahmnenick008",
-   "version": "1.5.1.4",
+   "author": "не указан",
+   "version": "1.0-1",
    "files": [
     {
-     "path": "files/AutoInteractionSecurities.lua",
-     "to": "lib/pride_fam/mods/AutoInteractionSecurities.lua",
-     "size": 46520,
-     "sha256": "f8ed2ff76c79c33a0a45ab932e57846390402118e0e93e309e48f8680d4bc186"
+     "path": "files/ChatSearch.lua",
+     "to": "lib/pride_fam/mods/ChatSearch.lua",
+     "size": 20528,
+     "sha256": "858da4e9e6585497a956432d363e5bbde4dc98a9de31e8a2f248ddcc91901394"
     }
    ],
-   "open": "/ais",
-   "warn": "Действия делает скрипт, а не ты. Спроси у администрации, можно ли так на вашем сервере.",
    "twins": [
-    "{e6953e}Auto-Interaction Securities {ffffff}by @nahmnenick008",
-    "Auto-Interaction_Securities_1_5_1_4.lua"
-   ]
+    "ChatSearch",
+    "ChatSearch.lua"
+   ],
+   "cat": "chat"
   },
   {
-   "key": "mmt",
-   "name": "MMT: майнинг-ферма",
-   "icon": "MICROCHIP",
-   "short": "Помощник для видеокарт, теплиц и майнера.",
+   "key": "mentions",
+   "name": "Упоминания",
+   "icon": "BELL",
+   "short": "Звук и уведомление, когда тебя отметили в чате через @.",
    "points": [
-    "Сбор крипты, заливка охлаждайки, включение карт",
-    "Улучшение видеокарт с учётом смазки",
-    "Журналы и графики сбора"
+    "Ловит @ник, @ID, @all, @afk",
+    "Напиши @25 - в чат уйдёт ник игрока с этим ID",
+    "Можно задать список исключений и свой звук",
+    "Настройки: Ctrl + F2"
    ],
-   "author": "Sand (@Mister_Sand)",
-   "version": "2.2-1",
+   "author": "Cosmo",
+   "version": "1.0-1",
    "files": [
     {
-     "path": "files/MMT.lua",
-     "to": "lib/pride_fam/mods/MMT.lua",
-     "size": 391224,
-     "sha256": "d0d4e69bd052a04a420567638c9ce1f20dde0ead484ef76502d97d96da896663"
+     "path": "files/ChatMentions.lua",
+     "to": "lib/pride_fam/mods/ChatMentions.lua",
+     "size": 177266,
+     "sha256": "73e772c97af1d3639d8481968eb365f3000e4e69c0d13db355579c53b7adc3e9"
     }
    ],
-   "open": "/mmt",
-   "warn": "Действия делает скрипт, а не ты. Спроси у администрации, можно ли так на вашем сервере.",
+   "warn": "Пока игра свёрнута, этот мод ничего не отправляет на сервер. Автоигры и розыгрыши Fam Helper в это время тоже стоят.",
    "twins": [
-    "MMT | Mining Tool",
-    "MMT.lua"
-   ]
+    "Chat Mentions",
+    "mentions.lua"
+   ],
+   "cat": "chat"
+  },
+  {
+   "key": "calc",
+   "name": "Калькулятор в чате",
+   "icon": "CALCULATOR",
+   "short": "Пишешь пример в строке чата - ответ сразу под ней.",
+   "points": [
+    "Понимает 5кк, 300к, скобки и проценты: 12кк + 10%",
+    "Кнопки «В чат» и «Копировать»",
+    "В чат ничего не уходит, пока сам не нажмёшь Enter"
+   ],
+   "author": "hrachevskiy, идея Adrian G.",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/ChatCalculator.lua",
+     "to": "lib/pride_fam/mods/ChatCalculator.lua",
+     "size": 6206,
+     "sha256": "00b35c7ab1f73162235135e37e9ca85aef2b83829f5afdf2d874c4cfaed76cbe"
+    }
+   ],
+   "twins": [
+    "Чат-калькулятор",
+    "Chat-Calculator v3.lua"
+   ],
+   "cat": "chat"
+  },
+  {
+   "key": "ftmap",
+   "name": "Быстрая карта",
+   "icon": "EARTH_EUROPE",
+   "short": "Зажал M - карта поверх игры, отпустил - закрылась.",
+   "points": [
+    "Открывается мгновенно, без меню паузы",
+    "Показывает маршрут по дорогам до метки",
+    "Клавиша, размер, цвета и масштаб настраиваются"
+   ],
+   "author": "не указан",
+   "version": "2-1",
+   "files": [
+    {
+     "path": "files/FTMap.lua",
+     "to": "lib/pride_fam/mods/FTMap.lua",
+     "size": 263721,
+     "sha256": "1415831e54bc7d965cbc23cce5b9db147895ee12012fc650671ac978fb6cba3d"
+    }
+   ],
+   "open": "/ftmap",
+   "twins": [
+    "FTMap",
+    "FTMap2.lua"
+   ],
+   "cat": "ui"
   },
   {
    "key": "battlepass",
@@ -290,50 +778,360 @@
     "Z - обновить цифры, F9 - список или настройки"
    ],
    "author": "TheMY3",
-   "version": "1.2.2-1",
+   "version": "1.5.1-1",
    "files": [
     {
      "path": "files/BattlePassHelper.lua",
      "to": "lib/pride_fam/mods/BattlePassHelper.lua",
-     "size": 54643,
-     "sha256": "b0e15aecd7395d7b3d1b833917e476eee333c1a35981db5995d7efe486fbde17"
+     "size": 60368,
+     "sha256": "c8b966a0fc54c5db6a34cbfd3c60083cf31dacb7aa853ea373ba481fb02ab210"
     }
    ],
    "open": "/bp",
    "twins": [
     "BattlePass Helper",
+    "[ArzHub] BattlePass Helper.lua",
     "[TheMY3] BattlePass Helper.lua",
     "_TheMY3__BattlePass_Helper__2_.lua"
+   ],
+   "cat": "ui"
+  },
+  {
+   "key": "dialogplus",
+   "name": "Диалоги цифрами",
+   "icon": "LIST",
+   "short": "Выбирай пункты в диалогах цифрами на клавиатуре.",
+   "points": [
+    "Нажал цифру - пункт подсветился, нажал ещё раз - выбрался",
+    "0 - это десятый пункт",
+    "Кнопка MAX там, где вводят количество"
+   ],
+   "author": "ArzHub",
+   "version": "1.3.3-1",
+   "files": [
+    {
+     "path": "files/DialogPlus.lua",
+     "to": "lib/pride_fam/mods/DialogPlus.lua",
+     "size": 16997,
+     "sha256": "a1a1e05bd8c402aa30ffc1cbd08799f9d19912b240262a33e4b666e82780cbf9"
+    }
+   ],
+   "twins": [
+    "Dialog Plus",
+    "[ArzHub] Dialog Plus.lua",
+    "[TheMY3] Dialog Plus.lua"
+   ],
+   "cat": "ui"
+  },
+  {
+   "key": "servertime",
+   "name": "Время сервера",
+   "icon": "CLOCK",
+   "short": "Точное время сервера с секундами внизу экрана.",
+   "points": [
+    "Московское время, до секунды",
+    "Если часы на ПК врут, один раз открой /time - время поправится само"
+   ],
+   "author": "hrachevskiy, идея Kalashnikov",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/ServerTime.lua",
+     "to": "lib/pride_fam/mods/ServerTime.lua",
+     "size": 2376,
+     "sha256": "53ebae65654f9b05188c1d510a324cc8f085548f85a657c3131713c2814b44f5"
+    }
+   ],
+   "options": [
+    {
+     "key": "date",
+     "label": "Показывать дату",
+     "default": false
+    },
+    {
+     "key": "left",
+     "label": "В левом углу",
+     "desc": "если выключено, время по центру",
+     "default": false
+    }
+   ],
+   "twins": [
+    "Server Time by Kalashnikov.lua"
+   ],
+   "cat": "ui"
+  },
+  {
+   "key": "banners",
+   "name": "Без баннеров",
+   "icon": "EYE_SLASH",
+   "short": "Сам закрывает рекламные окна Аризоны при входе.",
+   "points": [
+    "Окно с наградами и новостями",
+    "Окно про безопасность аккаунта",
+    "Каждое отключается своей галочкой"
+   ],
+   "author": "FREYM",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/NoBanners.lua",
+     "to": "lib/pride_fam/mods/NoBanners.lua",
+     "size": 1892,
+     "sha256": "8fbbe0516a0af4a497fba709e9dc5bf5b74e81a2cff456f8ccaf6423037abec1"
+    }
+   ],
+   "options": [
+    {
+     "key": "reward",
+     "label": "Окно наград и новостей",
+     "default": true
+    },
+    {
+     "key": "security",
+     "label": "Окно про безопасность",
+     "default": true
+    }
+   ],
+   "optTitle": "Что закрывать",
+   "twins": [
+    "AutoCloseBanner.lua",
+    "ArzCloseUpdates.lua"
+   ],
+   "cat": "ui"
+  },
+  {
+   "key": "carsplus",
+   "name": "Мои машины",
+   "icon": "CAR",
+   "short": "Поиск и сортировка в /cars, машину можно вызвать прямо из списка.",
+   "points": [
+    "Открой /cars: сверху поиск и сортировка",
+    "На карточке машины кнопка «Вызвать», телефон не нужен"
+   ],
+   "author": "ArzHub",
+   "version": "1.3.2-1",
+   "files": [
+    {
+     "path": "files/CarsPlus.lua",
+     "to": "lib/pride_fam/mods/CarsPlus.lua",
+     "size": 56871,
+     "sha256": "74bef45b09e281656e1d25aab49ffd9540472ecbdca55685c4d92fe432a9f080"
+    }
+   ],
+   "twins": [
+    "Cars Plus",
+    "[ArzHub] Cars Plus.lua"
+   ],
+   "cat": "conv"
+  },
+  {
+   "key": "autospawn",
+   "name": "Автоспавн",
+   "icon": "FLAG",
+   "short": "Сам выбирает место появления при входе в игру.",
+   "points": [
+    "В окне выбора спавна отметь место звёздочкой",
+    "В следующий раз после отсчёта появишься там сам",
+    "Работает только с новой авторизацией, она включается в настройках лаунчера"
+   ],
+   "author": "ArzHub",
+   "version": "1.1.1-1",
+   "files": [
+    {
+     "path": "files/AutoSpawn.lua",
+     "to": "lib/pride_fam/mods/AutoSpawn.lua",
+     "size": 19904,
+     "sha256": "95d7dfaa65e890928aa1cf2e170fe620abfd58f036f777dddb0e39d6ab1d4eda"
+    }
+   ],
+   "twins": [
+    "Auto Spawn",
+    "[ArzHub] Auto Spawn.lua",
+    "[TheMY3] Auto Spawn.lua"
+   ],
+   "cat": "conv"
+  },
+  {
+   "key": "azhelper",
+   "name": "Arizona Helper",
+   "icon": "ID_BADGE",
+   "short": "Большой помощник для фракций: отыгровки, бинды, заметки.",
+   "points": [
+    "Подстраивается под твою фракцию",
+    "Готовые команды с отыгровками и свои бинды",
+    "Круговое меню, прицел, свой TAB",
+    "Открывается командой /helper"
+   ],
+   "author": "MTG MODS",
+   "version": "1.9.1-1",
+   "files": [
+    {
+     "path": "files/ArizonaHelper.lua",
+     "to": "lib/pride_fam/mods/ArizonaHelper.lua",
+     "size": 624558,
+     "sha256": "fbe2540d3aa98e2a4710430356c4636e593db5fb42ffb4734122313e0322f0dd"
+    }
+   ],
+   "open": "/helper",
+   "warn": "Здесь урезана нейросеть для объявлений СМИ. Полная и самая новая версия у автора: mtgmods.com/helper",
+   "twins": [
+    "Arizona&Rodina Helper",
+    "Arizona Helper.lua",
+    "arizona-helper.lua"
+   ],
+   "cat": "conv",
+   "libs": [
+    "hotkeys"
    ]
   },
   {
-   "key": "invsell",
-   "name": "Быстрая скупка",
-   "icon": "CART_SHOPPING",
-   "short": "Продаёт в чужую лавку одним кликом по предмету в твоём инвентаре.",
+   "key": "camhack",
+   "name": "Свободная камера",
+   "icon": "TV",
+   "short": "Камера летает отдельно от персонажа: для скринов и видео.",
    "points": [
-    "Открой чужую лавку, вкладка «Скупка»",
-    "Кликни по предмету у себя - сразу откроется окно продажи по лучшей цене",
-    "На вкладке с товарами появится поиск по названию или ID"
+    "Alt + C - включить, Alt + V - выключить",
+    "W A S D - полёт, + и - меняют скорость"
    ],
-   "author": "andergr0ynd",
-   "version": "1.8-1",
+   "author": "MTG MODS",
+   "version": "5-1",
    "files": [
     {
-     "path": "files/InvSell.lua",
-     "to": "lib/pride_fam/mods/InvSell.lua",
-     "size": 20616,
-     "sha256": "9043b7acb0be1e5d37ab9031dbf67a0e7d95380bef39fe82d104c6eba18615f5"
+     "path": "files/CamHack.lua",
+     "to": "lib/pride_fam/mods/CamHack.lua",
+     "size": 46337,
+     "sha256": "c812e755dcc746df9ef35ee4a8404e6f81250c77eb81c991b949471890591b9e"
     }
    ],
    "libs": [
-    "item-names"
+    "hotkeys"
+   ],
+   "open": "/cmh",
+   "warn": "Админы могут посчитать это читом и наказать. Спроси разрешение до того, как включать.",
+   "twins": [
+    "CamHack V5",
+    "CamHack.lua"
+   ],
+   "cat": "conv"
+  },
+  {
+   "key": "cefreload",
+   "name": "Починить интерфейс",
+   "icon": "ARROWS_ROTATE",
+   "short": "Перезапускает интерфейс Аризоны, если он завис, без выхода из игры.",
+   "points": [
+    "Зависло меню, инвентарь или HUD - нажми кнопку",
+    "Ничего не трогай пару секунд, пока идёт перезапуск",
+    "После установки один раз перезайди на сервер"
+   ],
+   "author": "не указан",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/CefReload.lua",
+     "to": "lib/pride_fam/mods/CefReload.lua",
+     "size": 9453,
+     "sha256": "579ff1f69a5a29806e8e7686e3610ded8d0e457fb4c50ec68c457b9a1b751bd3"
+    }
+   ],
+   "actions": [
+    {
+     "label": "Перезапустить интерфейс",
+     "cmd": "/cef.reload",
+     "icon": "ARROWS_ROTATE"
+    }
    ],
    "twins": [
-    "InvSell",
-    "inventar.lua",
-    "InvSell.lua"
-   ]
+    "cef_reload.lua"
+   ],
+   "cat": "fix"
+  },
+  {
+   "key": "cursorfix",
+   "name": "Починка курсора",
+   "icon": "WAND_MAGIC_SPARKLES",
+   "short": "Возвращает мышку, когда она пропала в меню или диалоге.",
+   "points": [
+    "Работает сам, настраивать нечего"
+   ],
+   "author": "Double Tap Inside",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/CursorFix.lua",
+     "to": "lib/pride_fam/mods/CursorFix.lua",
+     "size": 935,
+     "sha256": "c2216bb2753abd765dfd82fcc9a75e5e0bc542363ce0e9b089bf0d24d7ee57ae"
+    }
+   ],
+   "twins": [
+    "Arizona Launcher Cursor FIX.lua"
+   ],
+   "cat": "fix"
+  },
+  {
+   "key": "antirvanka",
+   "name": "Антирванка",
+   "icon": "SHIELD_HALVED",
+   "short": "Не даёт читерам швырять тебя и твою машину.",
+   "points": [
+    "Пишет в чат, кто рвёт",
+    "Вкл / выкл в игре: Num 9"
+   ],
+   "author": "Константин Горскин",
+   "version": "3.1-1",
+   "files": [
+    {
+     "path": "files/AntiRvanka.lua",
+     "to": "lib/pride_fam/mods/AntiRvanka.lua",
+     "size": 15346,
+     "sha256": "76c487ea7c5b534fe594dd01e1b77f91128ae417477b5d767295022f474d2f85"
+    }
+   ],
+   "actions": [
+    {
+     "label": "Настройки",
+     "cmd": "/arset",
+     "icon": "GEAR"
+    },
+    {
+     "label": "Кто рвал",
+     "cmd": "/arlogs",
+     "icon": "CLIPBOARD_LIST"
+    }
+   ],
+   "twins": [
+    "[AntiRvanka]",
+    "ProAntiRvanka-v5.lua"
+   ],
+   "cat": "fix"
+  },
+  {
+   "key": "factory",
+   "name": "Авто-коннект: Фабрика желаний",
+   "icon": "CALENDAR_DAYS",
+   "short": "Сам заходит на МП «Фабрика желаний», как только есть свободное место.",
+   "points": [
+    "Включи мод и открой список МП",
+    "Есть место и остались попытки - заявка уходит сразу",
+    "Мест нет - ждёт, пока освободится"
+   ],
+   "author": "не указан",
+   "version": "1.0-1",
+   "files": [
+    {
+     "path": "files/FactoryJoin.lua",
+     "to": "lib/pride_fam/mods/FactoryJoin.lua",
+     "size": 2232,
+     "sha256": "9081a8822298b92f70195ce0399ef40a0d9214f3b71bdc81601f42d28dac4926"
+    }
+   ],
+   "warn": "Действия делает скрипт, а не ты. Спроси у администрации, можно ли так на вашем сервере.",
+   "twins": [
+    "FactoryAutoJoin",
+    "123.lua"
+   ],
+   "cat": "event"
   },
   {
    "key": "balloon",
@@ -358,7 +1156,150 @@
    "twins": [
     "AutoShar",
     "AutoShar.lua"
-   ]
+   ],
+   "cat": "event"
+  }
+ ],
+ "cats": [
+  {
+   "key": "fps",
+   "name": "FPS и графика",
+   "icon": "BOLT",
+   "color": "#ff6a2b",
+   "short": "Больше кадров, меньше лагов",
+   "img": {
+    "path": "files/cat_fps.jpg",
+    "size": 19036,
+    "sha256": "119bc7ad44f35e0ecbf52774fee26b36c9528e3c7ceebbad8b82a48521b42f52",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "inv",
+   "name": "Инвентарь",
+   "icon": "LAYER_GROUP",
+   "color": "#f2b63c",
+   "short": "Поиск, сортировка, стопки, крафт",
+   "img": {
+    "path": "files/cat_inv.jpg",
+    "size": 19828,
+    "sha256": "a7ac15695a801d050aeaa4d15670598e7d92d56bd90d3380928b639d82521247",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "trade",
+   "name": "Торговля",
+   "icon": "STORE",
+   "color": "#2f9bff",
+   "short": "Автобазар и лавки",
+   "img": {
+    "path": "files/cat_trade.jpg",
+    "size": 20185,
+    "sha256": "27603cff9ceef236ddb3ee5ac584af928f16684e8dc83ffbd689a5c336b001b9",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "auto",
+   "name": "Автоматизация",
+   "icon": "ROBOT",
+   "color": "#8f6bff",
+   "short": "Рутину делает скрипт",
+   "img": {
+    "path": "files/cat_auto.jpg",
+    "size": 18479,
+    "sha256": "40c9537d4fd5ac5346a9c60566bbbc0b4a39f9ae9f2c3230ef03b471fa21e2a2",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "ghetto",
+   "name": "Гетто и капты",
+   "icon": "FIRE",
+   "color": "#ff3b5c",
+   "short": "Метки, граффити, кейсы",
+   "img": {
+    "path": "files/cat_ghetto.jpg",
+    "size": 19952,
+    "sha256": "0b575e1922a4147ebb943d0608d1f0a9716ac3c0663d443aabbab9e52c759e38",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "chat",
+   "name": "Чат",
+   "icon": "MESSAGE",
+   "color": "#17c3e6",
+   "short": "Поиск, упоминания, счёт",
+   "img": {
+    "path": "files/cat_chat.jpg",
+    "size": 19252,
+    "sha256": "f814fd2d9778a8b11093a8eccdccacfeed8910cd157a630b908c6d4dc52dd18b",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "ui",
+   "name": "Интерфейс",
+   "icon": "DESKTOP",
+   "color": "#5468ff",
+   "short": "Карта, пропуск, диалоги, часы",
+   "img": {
+    "path": "files/cat_ui.jpg",
+    "size": 20493,
+    "sha256": "d4830fee5d35fea78ccccf2c1a2f9ad4e500e5a7f4bf70e3d73e914d2ad75d0a",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "conv",
+   "name": "Удобства",
+   "icon": "STAR",
+   "color": "#2fcf7a",
+   "short": "Мелочи, которые экономят время",
+   "img": {
+    "path": "files/cat_conv.jpg",
+    "size": 18142,
+    "sha256": "24b9f5bdc79943f3e3b1ce3ee644bee5130ce961bff280e86d7cb484b7594f4e",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "fix",
+   "name": "Исправления",
+   "icon": "WAND_MAGIC_SPARKLES",
+   "color": "#1fd1b2",
+   "short": "Чинит то, что ломается",
+   "img": {
+    "path": "files/cat_fix.jpg",
+    "size": 19664,
+    "sha256": "15be5b0ff484d14181837936366ec1016876b38b49190e1fa2c2978f363f8e3d",
+    "w": 720,
+    "h": 285
+   }
+  },
+  {
+   "key": "event",
+   "name": "МП / Обнова",
+   "icon": "CALENDAR_DAYS",
+   "color": "#ff4fa3",
+   "short": "Мероприятия и новинки",
+   "img": {
+    "path": "files/cat_event.jpg",
+    "size": 19903,
+    "sha256": "431d9fa620afd1d0fd6449864f5d77253498c213c9cb147b2f8e166b8e3117de",
+    "w": 720,
+    "h": 285
+   }
   }
  ]
 }
