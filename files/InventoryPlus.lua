@@ -1,0 +1,1323 @@
+script_name('Inventory Plus')
+script_author('ArzHub')
+script_version('2.9.1')
+-- Правка для Fam Helper: сам не проверяет обновления, о новой версии сообщает меню хелпера.
+script_url('https://arzhub.top/hub/inventory-plus')
+
+-- Script page (current version, changelog): https://arzhub.top/hub/inventory-plus
+
+local moonloader = require('moonloader')
+local encoding = require('encoding')
+encoding.default = 'CP1251'
+local u8 = encoding.UTF8
+
+local function cp(s) return u8:decode(s) end
+
+local tag = '{FFA31A}[ArzHub] Inventory Plus{FFFFFF}: '
+
+-- Срез словаря имён: 'all' = все предметы, 'market' = только торгуемые на маркете.
+-- Если с 'all' словарь грузится слишком долго или не грузится вовсе (в поиске висит «ЗАГРУЗКА...» или «СПИСОК НЕ ЗАГРУЖЕН») — поменяйте на 'market' (менять только слово в кавычках) и перезапустите игру.
+local DICT_MODE = 'all'
+
+-- Lavka + wardrobe/warehouse/trunk: search, sort, name dictionary, MAX button in buy/sell dialogs.
+local WAREHOUSE_JS = ([[
+(() => {
+    const VERSION = '__VERSION__';
+    //region CONFIG & TEARDOWN - selectors, prior/legacy instance cleanup, shared state
+    const GRID_SEL = '.shop__grid-wrapper > .inventory-grid, .warehouse__grid > .inventory-grid';
+    const INPUT_ID = 'tm-invplus-search';
+    const STYLE_ID = 'tm-invplus-style';
+    const DICT_MODE = '__DICT_MODE__';
+    const ITEMS_URL = 'https://arzhub.top/api/public/marketplace/items/' + DICT_MODE;
+    const CACHE_KEY = 'tm-invplus-names-' + DICT_MODE;
+    const SORT_KEY = 'tm-invplus-sort-v1';
+
+    const legacy = window.__tmLavkaSearch;
+    if (legacy) {
+        try { clearInterval(legacy.iv); } catch (e) {}
+        try { if (legacy.obs) legacy.obs.disconnect(); } catch (e) {}
+        try {
+            document.querySelectorAll('#tm-lavka-search').forEach((el) => {
+                const w = el.closest('.inventory-search__shop');
+                (w || el).remove();
+            });
+        } catch (e) {}
+        try {
+            localStorage.removeItem('tm-lavka-names-v1');
+            localStorage.removeItem('tm-lavka-sort-v1');
+        } catch (e) {}
+        window.__tmLavkaSearch = null;
+    }
+
+    const prev = window.__tmInvPlus;
+    if (prev) {
+        if (prev.version === VERSION) { prev.kick(); return; }
+        try { clearInterval(prev.iv); } catch (e) {}
+        try { if (prev.obs) prev.obs.disconnect(); } catch (e) {}
+        try {
+            document.querySelectorAll('#' + INPUT_ID).forEach((el) => {
+                const w = el.closest('.inventory-search__shop');
+                (w || el).remove();
+            });
+        } catch (e) {}
+        try { document.querySelectorAll('#' + STYLE_ID).forEach((el) => el.remove()); } catch (e) {}
+        // The plate is reused in place, so an older one would keep the old instance's click handler.
+        try { document.querySelectorAll('#tm-empty-msg, .tm-pad-cell').forEach((el) => el.remove()); } catch (e) {}
+        window.__tmInvPlus = null;
+    }
+
+    const state = { q: '', locked: false, sorted: false, takeAllRunning: false, sellOnly: false, lavkaSide: 0 };
+    try { state.sorted = localStorage.getItem(SORT_KEY) === '1'; } catch (e) {} // the sort toggle persists across sessions
+    let lastGrid = null;
+
+    //endregion
+
+    //region CONST & UTILS - selectors, UI strings, sizing helpers
+    const getGrid = () => document.querySelector(GRID_SEL);
+
+    const itemId = (img) => {
+        if (!img) return null;
+        const a = (img.getAttribute('alt') || '').match(/(\d+)/);
+        if (a) return a[1];
+        const s = (img.getAttribute('src') || '').match(/(?:donate\/(?:\d+\/)?|items\.zip\/)(\d+)\.webp/);
+        return s ? s[1] : null;
+    };
+
+    const EMPTY_BG = 'radial-gradient(circle, rgba(255, 255, 255, 0.1) 2%, #131516 66%)';
+    const PAD_CLASS = 'tm-pad-cell';
+    const PLATE_ID = 'tm-empty-msg';
+    const NOT_FOUND_TEXT = '\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E'; // Ничего не найдено
+    const TAKE_ALL_TEXT = '\u0417\u0430\u0431\u0440\u0430\u0442\u044C \u0432\u0441\u0451'; // Забрать всё
+    const TAKE_TEXT = '\u0417\u0430\u0431\u0440\u0430\u0442\u044C'; // Забрать
+    const STOP_TEXT = '\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C'; // Остановить
+    const SELL_TEXT = '\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u0434\u043B\u044F \u043F\u0440\u043E\u0434\u0430\u0436\u0438: '; // Доступно для продажи: 
+    const SELL_NONE_TEXT = '\u041D\u0435\u0447\u0435\u0433\u043E \u043F\u0440\u043E\u0434\u0430\u0442\u044C'; // Нечего продать
+    const ALL_ITEMS_TEXT = '\u0412\u0441\u0435 \u0442\u043E\u0432\u0430\u0440\u044B'; // Все товары
+    const PH_SEARCH = '\u041F\u041E\u0418\u0421\u041A'; // ПОИСК
+    const PH_LOADING = '\u0417\u0410\u0413\u0420\u0423\u0417\u041A\u0410...'; // ЗАГРУЗКА...
+    const PH_FAILED = '\u0421\u041F\u0418\u0421\u041E\u041A \u041D\u0415 \u0417\u0410\u0413\u0420\u0423\u0416\u0415\u041D'; // СПИСОК НЕ ЗАГРУЖЕН
+    const LOCK_HINT = '\u0417\u0430\u043F\u043E\u043C\u043D\u0438\u0442\u044C \u043F\u043E\u0438\u0441\u043A'; // Запомнить поиск
+    const LOCK_HINT_ON = '\u0417\u0430\u0431\u044B\u0442\u044C \u043F\u043E\u0438\u0441\u043A'; // Забыть поиск
+    const SORT_HINT = '\u0421\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E'; // Сортировать по названию
+    const SORT_HINT_ON = '\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0441\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u043A\u0443'; // Отключить сортировку
+
+    const DLG_COST_ID = 'tm-dlg-cost';
+    const T_TRIGGER = '\u043a\u0430\u043a\u043e\u0435 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e'; // какое количество
+    const T_PLAYER_BUYS = '\u0418\u0433\u0440\u043e\u043a \u043f\u043e\u043a\u0443\u043f\u0430\u0435\u0442'; // Игрок покупает
+    const T_YOU_HAVE = '\u0423 \u0432\u0430\u0441 \u0432 \u043d\u0430\u043b\u0438\u0447\u0438\u0438'; // У вас в наличии
+    const T_IN_STOCK = '\u0412 \u043d\u0430\u043b\u0438\u0447\u0438\u0438'; // В наличии
+    const T_PRICE = '\u0421\u0442\u043e\u0438\u043c\u043e\u0441\u0442\u044c'; // Стоимость
+    const T_TOTAL = '\u0418\u0442\u043e\u0433\u043e'; // Итого
+    const T_NO_FEE = '(\u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u043a\u043e\u043c\u0438\u0441\u0441\u0438\u0438)'; // (без учёта комиссии)
+
+    const ICON_ID = 'tm-invplus-search-ico';
+    const LOCK_ID = 'tm-invplus-search-lock';
+    const SORT_ID = 'tm-invplus-search-sort';
+    const ICON_SEARCH = 'inventory-search__search-icon ui-azpotify-magnifier ';
+    const ICON_CLEAR = 'inventory-search__search-close ui-close';
+
+    const gs = (n) => {
+        const t = 'var(--global-scale)*' + n + '*var(--global-scale)';
+        const d = '(var(--global-scale)*1920 - var(--global-scale)*800)';
+        const e = 'calc((' + t + ' - ' + t + '*0.44)/' + d + ')*100vw + calc((' + t + '*0.44 - (' + t + ' - ' + t + '*0.44)/' + d + '*800*var(--global-scale))*1px)';
+        return n < 0 ? 'min(' + e + ',-1px)' : 'max(' + e + ',1px)';
+    };
+
+    const getCols = (grid) => {
+        const raw = (grid.style.getPropertyValue('--columns-count') || '').trim();
+        return parseInt(raw, 10) || 5;
+    };
+
+
+    const makePadCell = () => {
+        const hoc = document.createElement('div');
+        hoc.className = 'inventory-item-hoc ' + PAD_CLASS;
+        const item = document.createElement('div');
+        item.className = 'inventory-item';
+        item.style.setProperty('--bg', EMPTY_BG);
+        const overlay = document.createElement('div');
+        overlay.className = 'inventory-item__hover-overlay';
+        item.appendChild(overlay);
+        hoc.appendChild(item);
+        return hoc;
+    };
+
+    const clearPads = (gridGrid) => {
+        gridGrid.querySelectorAll('.' + PAD_CLASS).forEach((el) => el.remove());
+    };
+
+    const wrappedIn = (grid, cls) => !!(grid.parentElement && grid.parentElement.classList.contains(cls));
+    const isWarehouse = (grid) => wrappedIn(grid, 'warehouse__grid');
+    const isLavka = (grid) => wrappedIn(grid, 'shop__grid-wrapper');
+
+    // The sell side of a stall: the red "Продать" tab when it has both sides, else the side Lua read from the packets.
+    const isSellMode = (grid) => {
+        if (!isLavka(grid)) return false;
+        const shop = grid.closest('.shop');
+        const tabs = shop && shop.querySelector('.shop__buttons');
+        if (tabs) return !!tabs.querySelector('.inventory-button--red');
+        return state.lavkaSide === 28;
+    };
+
+    // On the sell side the server greys out every inventory item this stall won't buy, so the lit ones can be sold.
+    // null when the inventory pane is not in the DOM: unknown, not "nothing to sell".
+    const sellableIds = () => {
+        const inv = document.querySelector('.inventory__main-inventory-wrapper');
+        if (!inv) return null;
+        const ids = new Set();
+        inv.querySelectorAll('img.inventory-item__image').forEach((img) => {
+            const cell = img.closest('.inventory-item');
+            if (cell && cell.classList.contains('inventory-item--blackout')) return;
+            const id = itemId(img);
+            if (id) ids.add(id);
+        });
+        return ids;
+    };
+
+    // The nearest ancestor that scrolls the grid: the plate goes right below it, so it never scrolls away.
+    const scrollBox = (grid) => {
+        for (let n = grid.parentElement; n && n !== document.body; n = n.parentElement) {
+            const oy = getComputedStyle(n).overflowY;
+            if (oy === 'auto' || oy === 'scroll') return n;
+        }
+        return grid.parentElement;
+    };
+
+    // plate = [label, onClick] or null; onClick null = an inert plate. Updated in place, never rebuilt, so it does
+    // not blink on the 1.5 s tick and a click between mousedown and mouseup always lands on the same node.
+    const setPlate = (grid, plate) => {
+        if (!plate && !document.getElementById(PLATE_ID)) return;
+        // box: .shop__grid or .warehouse__grid; host: .shop or .warehouse.
+        const box = scrollBox(grid);
+        const host = (box && box.parentElement) || grid;
+        let msg = document.getElementById(PLATE_ID);
+        if (msg && (!plate || msg.parentElement !== host)) { msg.remove(); msg = null; }
+        if (!plate) return;
+        if (!msg) {
+            const el = document.createElement('div');
+            el.id = PLATE_ID;
+            el.style.width = '100%';
+            el.style.boxSizing = 'border-box';
+            // A stall's plate sits outside its scrolling grid, so on the right it also covers the grid's padding
+            // and scrollbar (10 + 8, Arizona's CSS; .shop__grid is overflow-y: scroll, the bar is always there).
+            el.style.padding = isLavka(grid)
+                ? gs(3) + ' ' + gs(32) + ' ' + gs(2) + ' ' + gs(14)
+                : gs(8) + ' ' + gs(14) + ' ' + gs(12);
+            const shopBtn = document.createElement('div');
+            shopBtn.className = 'shop__button';
+            const btn = document.createElement('div');
+            btn.className = 'inventory-button inventory-button--default';
+            btn.addEventListener('click', () => { if (el._tmClick) el._tmClick(); });
+            const text = document.createElement('div');
+            text.className = 'inventory-button__text';
+            btn.appendChild(text);
+            shopBtn.appendChild(btn);
+            el.appendChild(shopBtn);
+            host.insertBefore(el, box ? box.nextSibling : null);
+            msg = el;
+        }
+        msg._tmClick = plate[1];
+        msg.querySelector('.inventory-button').style.cursor = plate[1] ? 'pointer' : '';
+        const text = msg.querySelector('.inventory-button__text');
+        if (text.textContent !== plate[0]) text.textContent = plate[0];
+    };
+
+    const NAME_CLASS = 'tm-item-name';
+    // The banner hides while the cell is hovered - the game names the item in its own tooltip anyway,
+    // so whatever the banner covers becomes readable without a fix per covered element.
+    const ensureStyle = () => {
+        if (document.getElementById(STYLE_ID) || !document.head) return;
+        const st = document.createElement('style');
+        st.id = STYLE_ID;
+        st.textContent = '.inventory-item:hover .' + NAME_CLASS + '{display:none}';
+        document.head.appendChild(st);
+    };
+
+    // The cell's own timer sits right where the banner goes, so it is nudged out from under it.
+    // The nudge is additive, and a non-empty margin is always ours - the game ships it without inline styles.
+    const TIMER_SEL = '.inventory-item__timer';
+    const TIMER_SHIFT = gs(8);
+    const shiftTimer = (item, on) => {
+        const t = item.querySelector(TIMER_SEL);
+        if (!t) return;
+        if (on) { if (!t.style.marginTop) t.style.marginTop = TIMER_SHIFT; }
+        else if (t.style.marginTop) t.style.marginTop = '';
+    };
+
+    const labelItem = (hoc, names) => {
+        const item = hoc.querySelector('.inventory-item');
+        if (!item) return;
+        const img = hoc.querySelector('img.inventory-item__image');
+        const id = img ? itemId(img) : null;
+        const nm = (names && id) ? names[id] : null;
+        let el = item.querySelector('.' + NAME_CLASS);
+        if (!nm) { if (el) el.remove(); shiftTimer(item, false); return; }   // no name/dictionary — no banner, no shift
+        if (!el) {
+            if (!item.style.position) item.style.position = 'relative';
+            el = document.createElement('div');
+            el.className = NAME_CLASS;
+            const s = el.style;
+            s.position = 'absolute';
+            s.top = gs(-1); s.left = gs(-1); s.right = gs(-1);
+            s.padding = gs(1) + ' ' + gs(4);
+            s.fontSize = gs(10);
+            s.lineHeight = '1.25';
+            s.background = 'rgba(0, 0, 0, 0.7)';
+            s.color = '#fff';
+            s.whiteSpace = 'nowrap';
+            s.overflow = 'hidden';
+            s.textOverflow = 'ellipsis';
+            s.borderRadius = gs(10) + ' ' + gs(10) + ' 0 0'; // match the cell's own corner radius
+            s.pointerEvents = 'none';
+            s.zIndex = '50';
+            item.appendChild(el);
+        }
+        if (el.textContent !== nm) el.textContent = nm;
+        shiftTimer(item, true);
+    };
+
+    const cellName = (hoc, names) => {
+        if (!names) return null;
+        const img = hoc.querySelector('img.inventory-item__image');
+        const id = img ? itemId(img) : null;
+        return id ? (names[id] || null) : null;
+    };
+
+    const applySort = (gridGrid, names) => {
+        const cells = Array.from(gridGrid.querySelectorAll('.inventory-item-hoc:not(.' + PAD_CLASS + ')'));
+        if (!cells.length) return;
+        let max = 0; // remember the server order once per cell so turning the toggle off can restore it
+        cells.forEach((c) => { const v = parseInt(c.dataset.tmIdx || '', 10) || 0; if (v > max) max = v; });
+        cells.forEach((c) => { if (!c.dataset.tmIdx) c.dataset.tmIdx = String(++max); });
+        const orig = (c) => parseInt(c.dataset.tmIdx, 10) || 0;
+        const target = cells.slice().sort((a, b) => {
+            if (state.sorted) {
+                const na = cellName(a, names), nb = cellName(b, names);
+                if (na && nb) return na.localeCompare(nb, 'ru') || (orig(a) - orig(b));
+                if (na) return -1;
+                if (nb) return 1;
+            }
+            return orig(a) - orig(b);
+        });
+        for (let i = 0; i < target.length; i++) {
+            if (target[i] !== cells[i]) { target.forEach((c) => gridGrid.appendChild(c)); return; }
+        }
+    };
+
+    const applyFilter = () => {
+        const grid = getGrid();
+        if (!grid) return;
+        const gridGrid = grid.querySelector('.inventory-grid__grid');
+        if (!gridGrid) return;
+        const q = state.q.trim();
+        const warehouse = isWarehouse(grid);
+
+        clearPads(gridGrid);
+        const names = window.__invPlusNames;   // may not be loaded yet
+        applySort(gridGrid, names);
+        const realCells = gridGrid.querySelectorAll('.inventory-item-hoc:not(.' + PAD_CLASS + ')');
+
+        realCells.forEach((hoc) => labelItem(hoc, names));   // name banners — always
+
+        const sellable = isSellMode(grid) ? sellableIds() : null;
+        const sell = !!sellable;
+        if (!sell) state.sellOnly = false; // left the sell side - the filter goes with it
+        const parts = q.toLowerCase().split('%').map((p) => p.trim()).filter(Boolean);
+        const searching = parts.length > 0;
+        const filtering = searching || state.sellOnly;
+
+        // Item ids go straight to Lua for "Забрать" instead of the query text, so it never redoes the matching
+        // (Lua's string.lower() is ASCII-only, doesn't fold Cyrillic case the way JS's does).
+        const allIds = [];
+        const matchedIds = [];
+        let sellCount = 0;
+        realCells.forEach((hoc) => {
+            if (!filtering && !sell && !warehouse) { hoc.style.display = ''; return; }
+            const img = hoc.querySelector('img.inventory-item__image');
+            const id = img ? itemId(img) : null;
+            if (id) allIds.push(id);
+            if (sellable && id && sellable.has(id)) sellCount++;
+            if (!filtering) { hoc.style.display = ''; return; }
+            if (!img) { hoc.style.display = 'none'; return; }   // empty slot - hide while filtering
+            let ok = true;
+            if (searching) {
+                const nm = (id && names) ? names[id] : null;
+                const nml = nm && nm.toLowerCase();
+                ok = !!nml && parts.some((p) => nml.includes(p));
+            }
+            if (ok && state.sellOnly) ok = sellable.has(id);
+            hoc.style.display = ok ? '' : 'none';
+            if (ok) matchedIds.push(id);
+        });
+        const matches = matchedIds.length;
+
+        if (filtering) {
+            const cols = getCols(grid);
+            const pad = matches === 0 ? cols : (cols - (matches % cols)) % cols;
+            for (let i = 0; i < pad; i++) gridGrid.appendChild(makePadCell());
+        }
+
+        let plate = null;
+        if (sell) {
+            if (state.sellOnly) plate = [ALL_ITEMS_TEXT, () => setSellOnly(false)];
+            else if (sellCount > 0) plate = [SELL_TEXT + sellCount, () => setSellOnly(true)];
+            else plate = [SELL_NONE_TEXT, null];
+        } else if (warehouse && (!searching || matches > 0 || state.takeAllRunning)) {
+            // Zero matches mid-run just means we cleared the filtered list, not that nothing exists - keep the stop plate.
+            const ids = searching ? matchedIds : allIds;
+            const label = state.takeAllRunning ? STOP_TEXT : (searching ? TAKE_TEXT : TAKE_ALL_TEXT);
+            plate = [label, () => onTakeAllClick(ids)];
+        } else if (searching && matches === 0) {
+            plate = [NOT_FOUND_TEXT, () => resetSearch()];
+        }
+        setPlate(grid, plate);
+    };
+
+    const setSellOnly = (on) => {
+        state.sellOnly = on;
+        applyFilter();
+    };
+
+    const resetSearch = () => {
+        state.q = '';
+        const inp = document.getElementById(INPUT_ID);
+        if (inp) inp.value = '';
+        syncIcon();
+        syncLock();
+        applyFilter();
+    };
+
+    const onTakeAllClick = (ids) => {
+        if (state.takeAllRunning) {
+            window.cef.SendMessage('tmInvPlusTakeAllStop', 0);
+        } else {
+            window.cef.SendMessage('tmInvPlusTakeAll|' + ids.join(','), 0);
+        }
+    };
+
+    const makeTip = (label) => {
+        const tip = document.createElement('div');
+        tip.className = 'inventory-item__tooltip';
+        tip.style.display = 'none';
+        tip.style.top = '100%';                    // right below the icon (the stock cell variant overlaps its parent)
+        tip.style.transform = 'translateX(-50%)';
+        tip.style.marginTop = gs(6);
+        const bg = document.createElement('div');
+        bg.className = 'inventory-item__tooltip-background';
+        const nm = document.createElement('div');
+        nm.className = 'inventory-item__tooltip-name';
+        nm.textContent = label;
+        tip.appendChild(bg);
+        tip.appendChild(nm);
+        return tip;
+    };
+
+    const syncIcon = () => {
+        const ico = document.getElementById(ICON_ID);
+        if (!ico) return;
+        const want = state.q ? ICON_CLEAR : ICON_SEARCH;
+        if (ico.className !== want) ico.className = want;
+        ico.style.cursor = state.q ? 'pointer' : '';
+    };
+
+    const syncLock = () => {
+        const lk = document.getElementById(LOCK_ID);
+        if (!lk) return;
+        if (!state.q && state.locked) state.locked = false;
+        lk.style.display = state.q ? '' : 'none';
+        let hovered = false;
+        try { hovered = lk.matches(':hover'); } catch (e) {}
+        lk.style.opacity = (state.locked || hovered) ? '1' : '0.35';
+        const nm = lk.querySelector('.inventory-item__tooltip-name');
+        const hint = state.locked ? LOCK_HINT_ON : LOCK_HINT;
+        if (nm && nm.textContent !== hint) nm.textContent = hint;
+    };
+
+    const syncSort = () => {
+        const el = document.getElementById(SORT_ID);
+        if (!el) return;
+        let hovered = false;
+        try { hovered = el.matches(':hover'); } catch (e) {}
+        el.style.opacity = (state.sorted || hovered) ? '1' : '0.35';
+        const nm = el.querySelector('.inventory-item__tooltip-name');
+        const hint = state.sorted ? SORT_HINT_ON : SORT_HINT;
+        if (nm && nm.textContent !== hint) nm.textContent = hint;
+    };
+
+    const ensureInput = () => {
+        const grid = getGrid();
+        if (!grid) return;
+        if (grid !== lastGrid) { // window reopened / tab switched (new grid node) — reset the filter unless the lock keeps it
+            lastGrid = grid;
+            if (!state.locked) state.q = '';
+            state.sellOnly = false;
+        }
+
+        let input = grid.querySelector('#' + INPUT_ID);
+        if (!input) {
+            input = document.createElement('input');
+            input.id = INPUT_ID;
+            input.type = 'text';
+            input.className = 'inventory-search__search-field';
+            input.spellcheck = false;
+            input.value = state.q;
+            input.style.paddingLeft = gs(34); // room for the sort icon
+            input.addEventListener('input', (e) => { state.q = e.target.value; syncIcon(); syncLock(); applyFilter(); });
+
+            const icon = document.createElement('i');
+            icon.id = ICON_ID;
+            icon.className = ICON_SEARCH;
+            icon.addEventListener('click', () => { if (state.q) resetSearch(); });
+
+            const lock = document.createElement('i');
+            lock.id = LOCK_ID;
+            lock.className = 'icon-lock';
+            const ls = lock.style;
+            ls.position = 'absolute';
+            ls.right = gs(48);
+            ls.top = '50%';
+            ls.transform = 'translateY(-50%)';
+            ls.fontSize = gs(18); // visually matches the stock magnifier glyph
+            ls.color = '#fff';
+            ls.cursor = 'pointer';
+            ls.zIndex = '5';
+            lock.addEventListener('click', () => { state.locked = !state.locked; syncLock(); });
+
+            const tip = makeTip(LOCK_HINT);
+            lock.appendChild(tip);
+
+            lock.addEventListener('mouseenter', () => {
+                lock.style.opacity = '1';
+                tip.style.display = '';
+            });
+            lock.addEventListener('mouseleave', () => {
+                tip.style.display = 'none';
+                syncLock(); // restore the opacity that matches the locked state
+            });
+
+            const sort = document.createElement('i');
+            sort.id = SORT_ID;
+            sort.className = 'icon-refresh-arrows';
+            const ss = sort.style;
+            ss.position = 'absolute';
+            ss.left = gs(14);
+            ss.top = '50%';
+            ss.transform = 'translateY(-50%)';
+            ss.fontSize = gs(18);
+            ss.color = '#fff';
+            ss.cursor = 'pointer';
+            ss.zIndex = '5';
+            sort.addEventListener('click', () => {
+                state.sorted = !state.sorted;
+                try { localStorage.setItem(SORT_KEY, state.sorted ? '1' : '0'); } catch (e) {}
+                syncSort();
+                applyFilter();
+            });
+            const sortTip = makeTip(SORT_HINT);
+            sortTip.style.left = '0';        // left-align so the plate stays off the window's left edge
+            sortTip.style.transform = 'none';
+            sort.appendChild(sortTip);
+            sort.addEventListener('mouseenter', () => { sortTip.style.display = ''; syncSort(); });
+            sort.addEventListener('mouseleave', () => { sortTip.style.display = 'none'; syncSort(); });
+
+            const search = document.createElement('div');
+            search.className = 'inventory-search__search';
+            search.style.position = 'relative'; // anchor for the absolute lock and sort icons
+            search.appendChild(input);
+            search.appendChild(icon);
+            search.appendChild(lock);
+            search.appendChild(sort);
+
+            const wrap = document.createElement('div');
+            wrap.className = 'inventory-search inventory-search__shop';
+            wrap.style.marginTop = gs(10);
+            wrap.style.marginBottom = gs(10);
+            wrap.appendChild(search);
+
+            grid.insertBefore(wrap, grid.firstChild);
+        }
+
+        const names = window.__invPlusNames;
+        const ph = names ? PH_SEARCH
+            : (window.__invPlusNamesFailed ? PH_FAILED : PH_LOADING);
+        if (input.placeholder !== ph) input.placeholder = ph;
+        if (input.disabled === !!names) input.disabled = !names;
+        if (!names && input.value && !state.locked) { input.value = ''; state.q = ''; }
+
+        syncIcon();
+        syncLock();
+        syncSort();
+    };
+
+    //endregion
+
+    //region BUY/SELL DIALOG - MAX button + live total
+    const numAfter = (text, label) => {
+        const i = text.indexOf(label);
+        if (i === -1) return null;
+        const m = text.slice(i + label.length).match(/(\d[\d.\s ]*)/);
+        if (!m) return null;
+        const n = parseInt(m[1].replace(/[^\d]/g, ''), 10);
+        return isFinite(n) ? n : null;
+    };
+    const fmtNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); // dot thousands, matching the game's format
+    const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+    const setFieldValue = (input, val) => {
+        try {
+            const d = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+            (d && d.set ? d.set : function (v) { this.value = v; }).call(input, val);
+        } catch (e) { input.value = val; }
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        input.focus();
+    };
+
+    const enhanceDialog = () => {
+        const dlg = document.querySelector('.dialog');
+        if (!dlg) return;
+        const desc = dlg.querySelector('.dialog-text__description');
+        const input = dlg.querySelector('.dialog-input__field');
+        if (!desc || !input) return;
+        const text = desc.textContent || '';
+        if (text.indexOf(T_TRIGGER) === -1) return;
+
+        let max = null;
+        if (text.indexOf(T_PLAYER_BUYS) !== -1) {
+            const cands = [numAfter(text, T_PLAYER_BUYS), numAfter(text, T_YOU_HAVE)].filter((v) => v != null);
+            if (cands.length) max = Math.min.apply(null, cands);
+        } else {
+            max = numAfter(text, T_IN_STOCK);
+        }
+        const unit = numAfter(text, T_PRICE);
+
+        const lang = dlg.querySelector('.dialog-input__keyboard-language');
+        if (lang && max != null) {
+            if (!lang.classList.contains('tm-max-btn')) {
+                lang.classList.add('tm-max-btn');
+                lang.style.cursor = 'pointer';
+                lang.style.padding = '0 8px'; // native width fits "En"; give "MAX" breathing room
+            }
+            setText(lang, 'MAX');
+            lang.onclick = () => setFieldValue(input, String(max)); // property assignment is idempotent across re-runs
+        }
+
+        let glyph = '', glyphFont = '';
+        const gEl = desc.querySelector('span[style*="client-icons"]');
+        if (gEl) {
+            glyph = gEl.textContent || '';
+            glyphFont = 'client-icons, sans-serif';
+        } else {
+            const pi = text.indexOf(T_PRICE); // fallback: a plain symbol printed before the price digits
+            if (pi !== -1) {
+                const mm = text.slice(pi + T_PRICE.length).match(/[:\s]*([^\d\s]+)\s*\d/);
+                if (mm) glyph = mm[1];
+            }
+        }
+
+        if (unit == null) return; // not a priced buy/sell dialog — don't inject an empty total
+        const host = dlg.querySelector('.dialog-text__input') || input.parentElement;
+        let cost = document.getElementById(DLG_COST_ID);
+        if (!cost || !host.contains(cost)) {
+            cost = document.createElement('div');
+            cost.id = DLG_COST_ID;
+            cost.style.cssText = 'margin-top:6px;font-size:0.9em;font-weight:500;color:#67BE55;';
+            const lbl = document.createElement('span'); lbl.textContent = T_TOTAL + ': ';
+            const cur = document.createElement('span'); cur.className = 'tm-cost-cur'; cur.style.fontFamily = glyphFont; cur.textContent = glyph;
+            const val = document.createElement('span'); val.className = 'tm-cost-val';
+            const note = document.createElement('span'); note.textContent = ' ' + T_NO_FEE; note.style.cssText = 'opacity:0.55;font-weight:400;';
+            cost.appendChild(lbl); cost.appendChild(cur); cost.appendChild(document.createTextNode(' ')); cost.appendChild(val); cost.appendChild(note);
+            host.appendChild(cost);
+        }
+        const curEl = cost.querySelector('.tm-cost-cur');
+        const valEl = cost.querySelector('.tm-cost-val');
+        setText(curEl, glyph);
+        const update = () => {
+            const qty = parseInt((input.value || '').replace(/[^\d]/g, ''), 10) || 0;
+            const hidden = (!unit || qty <= 0);
+            if (cost._tmHidden !== hidden) { cost._tmHidden = hidden; cost.style.display = hidden ? 'none' : ''; }
+            if (hidden) { setText(valEl, ''); return; }
+            const over = (max != null && qty > max);
+            setText(valEl, fmtNum(qty * unit) + (over ? '  (>' + fmtNum(max) + ')' : ''));
+            if (cost._tmOver !== over) { cost._tmOver = over; cost.style.color = over ? '#ff6b6b' : '#67BE55'; }
+        };
+        input.oninput = update;
+        update();
+    };
+
+    //endregion
+
+    //region ENGINE - observer/kick loop, dictionary loader, boot
+    let obs = null;
+    // Class changes too: the selected tab's colour and the inventory's blackout mask arrive as class toggles.
+    const OBS_OPTS = { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] };
+    const kick = () => {
+        const cur = window.__tmInvPlus;
+        if (!cur || cur.version !== VERSION) return;
+        if (obs) obs.disconnect();
+        // Each step on its own: one that throws does not take the others down, and leaves a line in !CEFLOG.txt.
+        const step = (name, f) => { try { f(); } catch (e) { console.log('InvPlus ' + name + ': ' + e); } };
+        try { step('style', ensureStyle); step('input', ensureInput); step('filter', applyFilter); step('dialog', enhanceDialog); }
+        finally { if (obs) obs.observe(document.body, OBS_OPTS); }
+    };
+
+    const loadCache = () => {
+        try {
+            const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+            return (c && c.items) ? c : null;
+        } catch (e) { return null; }
+    };
+    const saveCache = (etag, items) => {
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify({ etag: etag || '', items: items })); } catch (e) {}
+    };
+
+    const loadNames = (force) => {
+        if (window.__invPlusNamesLoading) return;
+        window.__invPlusNamesLoading = true;
+        window.__invPlusNamesFailed = false;
+        const cached = loadCache();
+        if (cached && !window.__invPlusNames) {
+            window.__invPlusNames = cached.items;
+            kick();
+        }
+        const opts = { cache: 'no-store', headers: {} };
+        let url = ITEMS_URL;
+        if (force) {
+            url += '?r=' + Date.now();
+        } else if (cached && cached.etag) {
+            opts.headers['If-None-Match'] = cached.etag;
+        }
+        fetch(url, opts)
+            .then((r) => {
+                if (r.status === 304) return null;
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.text().then((t) => {
+                    const resp = JSON.parse(t);
+                    const items = resp.items;
+                    window.__invPlusNames = items;
+                    saveCache(r.headers.get('ETag'), items);
+                });
+            })
+            .then(() => { window.__invPlusNamesLoading = false; kick(); })
+            .catch((e) => {
+                window.__invPlusNamesLoading = false;
+                window.__invPlusNamesFailed = !window.__invPlusNames;
+                console.log('InvPlus names fetch failed: ' + e);
+                kick();
+            });
+    };
+    const reloadNames = () => loadNames(true);
+
+    let kickPending = false;
+    const scheduleKick = () => {
+        if (kickPending) return;
+        kickPending = true;
+        setTimeout(() => { kickPending = false; kick(); }, 50);
+    };
+
+    obs = new MutationObserver(scheduleKick);
+    const iv = setInterval(kick, 1500);
+
+    const setTakeAllRunning = (running) => {
+        state.takeAllRunning = !!running;
+        applyFilter();
+    };
+
+    // Lua tells which side a stall without tabs has, re-sent with every inject.
+    const setLavkaSide = (side) => {
+        if (state.lavkaSide === side) return;
+        state.lavkaSide = side;
+        kick();
+    };
+
+    window.__tmInvPlus = { version: VERSION, kick, obs, iv, state, reloadNames, setTakeAllRunning, setLavkaSide };
+    kick();
+    loadNames();
+    //endregion
+})();
+]]):gsub('__VERSION__', thisScript().version):gsub('__DICT_MODE__', DICT_MODE)
+    -- Whole-line comments and indentation do not reach the page: evalcef takes at most 32767 bytes.
+    -- Safe while the bootstrap has no multi-line string literals.
+    :gsub('\n[ \t]*//[^\n]*', ''):gsub('\n[ \t]+', '\n')
+
+-- Pinning is native in the game now: stop a pin instance still alive in this CEF context and drop its state.
+local PIN_CLEANUP_JS = [[
+(() => {
+    const prev = window.__tmInvPin;
+    if (prev) {
+        try { clearInterval(prev.iv); } catch (e) {}
+        try { if (prev.obs) prev.obs.disconnect(); } catch (e) {}
+        window.__tmInvPin = null;
+        try { document.querySelectorAll('.tm-pin-icon, .tm-pin-btn').forEach((el) => el.remove()); } catch (e) {}
+        try {
+            document.querySelectorAll('.inventory-main__grid .inventory-item-hoc').forEach((el) => {
+                if (el.style.order === '-1') el.style.removeProperty('order');
+            });
+        } catch (e) {}
+    }
+    try { localStorage.removeItem('tm-invplus-pin-v1'); } catch (e) {}
+})();
+]]
+
+local function evalcef(code, encoded)
+    -- Code length is written as Int16 -> hard cap of 32767 bytes.
+    if type(code) ~= 'string' or code == '' or #code > 32767 then return false end
+    encoded = encoded or 0
+    local bs = raknetNewBitStream()
+    raknetBitStreamWriteInt8(bs, 17)        -- sub-type 17 = eval JS
+    raknetBitStreamWriteInt32(bs, 0)        -- browser id (0 = main)
+    raknetBitStreamWriteInt16(bs, #code)    -- code length
+    raknetBitStreamWriteInt8(bs, encoded)   -- encoded flag
+    raknetBitStreamWriteString(bs, code)
+    raknetEmulPacketReceiveBitStream(220, bs)
+    raknetDeleteBitStream(bs)
+    return true
+end
+
+-- Calls a method of the page's window.__tmInvPlus if the bootstrap is there.
+local function callPage(method, arg)
+    evalcef(('(()=>{const p=window.__tmInvPlus;if(p&&p.%s)p.%s(%s);})()'):format(method, method, arg or ''))
+end
+
+-- Which side a stall without tabs has: 13 sells to the player, 28 buys from them. Read from the packets in
+-- onReceivePacket, handed to the page from main() only (never evalcef from a packet hook).
+local lavkaSide = 13
+local lavkaSideSent = nil
+
+local function pushLavkaSide()
+    lavkaSideSent = lavkaSide
+    callPage('setLavkaSide', lavkaSide)
+end
+
+local bootstrapTooBig = false
+local function inject()
+    if not evalcef(WAREHOUSE_JS) and not bootstrapTooBig then
+        bootstrapTooBig = true
+        print('bootstrap not sent: ' .. #WAREHOUSE_JS .. ' bytes, evalcef takes at most 32767')
+    end
+    evalcef(PIN_CLEANUP_JS)
+    pushLavkaSide() -- a recreated page starts without it
+end
+
+-- The dictionary lives in JS; this forces a re-fetch past every cache.
+local function reloadNames()
+    callPage('reloadNames')
+end
+
+-- Real outgoing CEF action (sub-command 18, actually sent to the server) - distinct from evalcef's sub-command 17,
+-- which only emulates a local receive and never leaves the client.
+local function sendCefAction(str)
+    local bs = raknetNewBitStream()
+    raknetBitStreamWriteInt8(bs, 220)
+    raknetBitStreamWriteInt8(bs, 18)
+    raknetBitStreamWriteInt16(bs, #str)
+    raknetBitStreamWriteString(bs, str)
+    raknetBitStreamWriteInt32(bs, 0)
+    raknetSendBitStream(bs)
+    raknetDeleteBitStream(bs)
+end
+
+-- Arizona's own toast (event.notify.initialize), triggered locally without server involvement.
+-- Used here instead of chat: the warehouse window covers the chat anyway. title/text go through
+-- cp(), same as every sampAddChatMessage call in this file.
+local function notifyToast(kind, title, text, ms)
+    local function esc(s) return (s:gsub('\\', '\\\\'):gsub('"', '\\"')) end
+    evalcef(('window.executeEvent("event.notify.initialize", "[\\"%s\\", \\"%s\\", \\"%s\\", \\"%s\\"]");')
+        :format(esc(kind), esc(cp(title)), esc(cp(text)), esc(tostring(ms))))
+end
+
+-- Shared by the dict cache and the update check.
+local function readFile(path)
+    local f = io.open(path, 'rb')
+    if not f then return nil end
+    local content = f:read('*a')
+    f:close()
+    return content
+end
+
+--region PACKET CAPTURE - hidden /ipexport: buffer container snapshots straight off the wire (220/17).
+-- Human labels for the type ids confirmed so far; not an allowlist, an unlisted type still exports as "type_N".
+local CONTAINER_LABELS = {
+    [1] = 'Инвентарь',
+    [5] = 'Шкаф дома',
+    [7] = 'Мусорка',
+    [8] = 'Багажник',
+    [13] = 'Лавка',
+    [49] = 'Склад уличный',
+}
+
+-- ASCII-only, filenames stay Latin (Windows + non-UTF8 io.open path is unverified with Cyrillic). Only for types with a confirmed label above - unconfirmed ones keep the type_N filename.
+local CONTAINER_SLUGS = {
+    [1] = 'inventory',
+    [5] = 'shkaf_doma',
+    [7] = 'musorka',
+    [8] = 'bagazhnik',
+    [13] = 'lavka',
+    [49] = 'sklad_ulichny',
+}
+
+-- Every inventory-style grid renders 5 columns.
+local GRID_COLUMNS = 5
+
+local invBuf = {}        -- invBuf[type][slot] = {item = id, amount = n}, accumulate, never wipe wholesale.
+local lastOpenType = nil -- type of the container whose action:0 (full snapshot) arrived most recently, i.e. what's open right now.
+
+local function mergeItems(itemType, items)
+    local slots = invBuf[itemType]
+    if not slots then
+        slots = {}
+        invBuf[itemType] = slots
+    end
+    for _, it in ipairs(items) do
+        if it.item then
+            slots[it.slot] = { item = it.item, amount = it.amount }
+        else
+            slots[it.slot] = nil -- absent "item" field is the server's own clear-this-slot signal
+        end
+    end
+end
+
+-- Packet 220, sub-command 17 in. evalcef()'s own emulated packets lack the leading ignored byte real server packets carry, so they safely misalign and bail at the subtype check below.
+function onReceivePacket(id, bs)
+    if id ~= 220 or not bs then return end
+    if raknetBitStreamGetNumberOfBytesUsed(bs) < 3 then return end
+    raknetBitStreamIgnoreBits(bs, 8)
+    if raknetBitStreamReadInt8(bs) ~= 17 then return end
+    raknetBitStreamIgnoreBits(bs, 32)
+    local length = raknetBitStreamReadInt16(bs)
+    local encoded = raknetBitStreamReadInt8(bs)
+    local str = (encoded ~= 0)
+        and raknetBitStreamDecodeString(bs, length + encoded)
+        or raknetBitStreamReadString(bs, length)
+    if not str or not str:find('event.inventory.playerInventory', 1, true) then return end
+
+    local payload = str:match('`(.+)`')
+    if not payload then return end
+    local ok, msgs = pcall(decodeJson, payload)
+    if not ok or not msgs then return end
+
+    for _, msg in ipairs(msgs) do
+        local data = msg.data
+        if data and data.items then
+            local stallSide = data.type == 13 or data.type == 28
+            -- A stall resends each side in full from slot 0 on every open: start that side afresh, so nothing
+            -- an earlier window of the same type left in invBuf reads as this stall's.
+            if stallSide and msg.action == 0 and data.items[1] and data.items[1].slot == 0 then invBuf[data.type] = {} end
+            mergeItems(data.type, data.items)
+            if msg.action == 0 then lastOpenType = data.type end
+            if stallSide then
+                lavkaSide = (next(invBuf[28] or {}) and not next(invBuf[13] or {})) and 28 or 13
+            elseif msg.action == 0 and data.type ~= 1 then
+                lavkaSide = 13 -- another window opened (a store shares the stall's look): not a buying stall
+            end
+        end
+    end
+end
+
+-- Separate from the JS-side dictionary (used for the search UI) - fetched once via plain Lua HTTP, cached to disk.
+local DICT_CACHE_DIR = getWorkingDirectory() .. '\\config\\ArzHub\\inventory-plus'
+
+-- One-time move of the cache folder from the old place; a failed move keeps the old folder and is retried next load.
+do
+    local old = getWorkingDirectory() .. '\\config\\TheMY3\\inventory-plus'
+    if not doesDirectoryExist(DICT_CACHE_DIR) and doesDirectoryExist(old) then
+        createDirectory(getWorkingDirectory() .. '\\config\\ArzHub')
+        if not os.rename(old, DICT_CACHE_DIR) then
+            print('cache move failed, still using ' .. old)
+            DICT_CACHE_DIR = old
+        end
+    end
+end
+local DICT_CACHE_PATH = DICT_CACHE_DIR .. '\\items-' .. DICT_MODE .. '.json'
+local DICT_URL = 'https://arzhub.top/api/public/marketplace/items/' .. DICT_MODE
+
+-- The .txt output is for the human to open, not for the script itself - kept out of config (settings/cache) in its own top-level folder, same spirit as Debug.lua's config\cef_dumps.
+local EXPORT_DIR = getWorkingDirectory() .. '\\dumps\\inventory-plus'
+
+local namesCache = nil -- nil until resolved once; then kept for the rest of the session
+local namesFetching = false
+
+local function loadNamesFromDisk()
+    local content = readFile(DICT_CACHE_PATH)
+    if not content or content == '' then return nil end
+    local ok, data = pcall(decodeJson, content)
+    if ok and data and data.items then return data.items end
+    return nil
+end
+
+local DICT_FETCH_TIMEOUT = 10 -- seconds
+local pendingNameCallbacks = {}
+
+local function resolvePendingNames(names)
+    local cbs = pendingNameCallbacks
+    pendingNameCallbacks = {}
+    for _, cb in ipairs(cbs) do cb(names) end
+end
+
+-- Lazy on purpose - only /ipexport ever calls this, so a user who never runs the command never triggers a fetch.
+-- onDone(names) fires once resolved: synchronously for a warm cache, or after the download/timeout race for a cold one - the caller never needs to retry by hand.
+local function fetchNamesDict(onDone)
+    if namesCache then onDone(namesCache) return end
+    local cached = loadNamesFromDisk()
+    if cached then namesCache = cached onDone(namesCache) return end
+
+    pendingNameCallbacks[#pendingNameCallbacks + 1] = onDone
+    if namesFetching then return end -- already in flight, just queued behind it
+
+    namesFetching = true
+    sampAddChatMessage(tag .. cp('Качаю словарь имён (разово за сессию)...'), -1)
+    -- One level at a time: config\\ArzHub may not exist yet either.
+    if not doesDirectoryExist(DICT_CACHE_DIR) then
+        createDirectory(getWorkingDirectory() .. '\\config\\ArzHub')
+        createDirectory(DICT_CACHE_DIR)
+    end
+
+    local claimed = false
+    lua_thread.create(function()
+        wait(DICT_FETCH_TIMEOUT * 1000)
+        if claimed then return end
+        claimed = true
+        namesFetching = false
+        resolvePendingNames(nil)
+    end)
+
+    -- Only the final status: progress statuses come first, and at STATUS_ENDDOWNLOADDATA the file may not be in place yet.
+    local dl_status = moonloader.download_status
+    downloadUrlToFile(DICT_URL, DICT_CACHE_PATH, function(_, status)
+        if status ~= dl_status.STATUSEX_ENDDOWNLOAD then return end
+        if claimed then return end -- timeout already fired first
+        claimed = true
+        namesFetching = false
+        namesCache = loadNamesFromDisk()
+        resolvePendingNames(namesCache)
+    end)
+end
+
+local function containerLabel(t)
+    return CONTAINER_LABELS[t] or ('type_' .. tostring(t))
+end
+
+local function exportFilename(t)
+    local slug = CONTAINER_SLUGS[t] or ('type_' .. tostring(t))
+    return EXPORT_DIR .. '\\' .. os.date('%Y%m%d_%H%M%S') .. '_' .. slug .. '.txt'
+end
+
+-- Chat display only - the real path handed to io.open stays the full one from exportFilename().
+local function shortPath(p)
+    local wd = getWorkingDirectory()
+    if p:sub(1, #wd) == wd then return 'moonloader' .. p:sub(#wd + 1) end
+    return p
+end
+
+local UTF8_BOM = '\239\187\191'
+
+local function doExport()
+    if not lastOpenType or not invBuf[lastOpenType] then
+        sampAddChatMessage(tag .. cp('Сначала открой шкаф/склад/багажник (или любое другое окно с предметами) и повтори {FFC870}/ipexport'), -1)
+        return
+    end
+
+    fetchNamesDict(function(names)
+        if not names then
+            sampAddChatMessage(tag .. cp('Не удалось скачать словарь имён (нет сети или таймаут). Повтори {FFC870}/ipexport{FFFFFF}.'), -1)
+            return
+        end
+
+        -- One line per occupied slot, never merged by item id - the point is "what's in which cell", not a total count.
+        local slots = {}
+        for slot in pairs(invBuf[lastOpenType]) do slots[#slots + 1] = slot end
+        table.sort(slots)
+
+        if #slots == 0 then
+            sampAddChatMessage(tag .. cp('Контейнер пуст, экспортировать нечего.'), -1)
+            return
+        end
+
+        if not doesDirectoryExist(EXPORT_DIR) then createDirectory(EXPORT_DIR) end
+
+        -- Both the header and item names below are already UTF-8 on disk, no cp() - that decodes CP1251, which is what SAMP chat wants but corrupts a plain UTF-8 text file.
+        local lines = {
+            containerLabel(lastOpenType) .. ' - ' .. os.date('%Y-%m-%d %H:%M') .. ', слотов занято: ' .. #slots,
+            '',
+        }
+        -- Blank line at every row boundary, mirroring the grid's own 5-column layout (GRID_COLUMNS) - lets a line's position on screen be read straight off the file.
+        local lastRow = nil
+        for _, slot in ipairs(slots) do
+            local row = math.floor(slot / GRID_COLUMNS)
+            if lastRow and row ~= lastRow then lines[#lines + 1] = '' end
+            lastRow = row
+            local entry = invBuf[lastOpenType][slot]
+            local nm = names[tostring(entry.item)] or ('ID:' .. entry.item)
+            -- 1-based slot number as the line label - not a running count, so gaps (empty slots) stay visible instead of hiding which cells are empty.
+            lines[#lines + 1] = (slot + 1) .. '. ' .. nm .. ' x' .. (entry.amount or 0)
+        end
+
+        local fname = exportFilename(lastOpenType)
+        local f = io.open(fname, 'wb')
+        if not f then
+            sampAddChatMessage(tag .. cp('Не удалось создать файл экспорта.'), -1)
+            return
+        end
+        f:write(UTF8_BOM .. table.concat(lines, '\r\n'))
+        f:close()
+
+        sampAddChatMessage(tag .. cp('Экспортировано слотов: ') .. #slots .. cp(' -> {FFC870}') .. shortPath(fname), -1)
+    end)
+end
+
+-- Hidden "Забрать всё"/"Забрать" plate: same invBuf/amount data as /ipexport, but instead of writing a file it
+-- moves every matching slot into the player's own inventory, one moveItemForce per slot.
+local TAKEALL_SLOT_TIMEOUT = 2 -- seconds to wait for a slot to clear before giving up on the whole run
+local takeAllRunning = false
+local takeAllStopRequested = false
+
+local function setTakeAllRunningJS(running)
+    callPage('setTakeAllRunning', running and 'true' or 'false')
+end
+
+-- ids is the set of item ids JS already decided to show (as strings) - matching happens once, in JS, not
+-- duplicated here. An empty table means nothing to take.
+local function startTakeAll(ids)
+    if takeAllRunning then return end
+    local containerType = lastOpenType
+    if not containerType or not invBuf[containerType] then
+        notifyToast('info', 'Inventory Plus', 'Нечего забирать', 2500)
+        return
+    end
+
+    local wanted = {}
+    for _, id in ipairs(ids) do wanted[id] = true end
+
+    local slots = {}
+    for slot, entry in pairs(invBuf[containerType]) do
+        if wanted[tostring(entry.item)] then slots[#slots + 1] = slot end
+    end
+    if #slots == 0 then
+        -- invBuf can have moved on since the click (item taken/moved elsewhere in the meantime).
+        notifyToast('info', 'Inventory Plus', 'Нечего забирать', 2500)
+        return
+    end
+    table.sort(slots)
+
+    takeAllRunning = true
+    takeAllStopRequested = false
+    setTakeAllRunningJS(true)
+
+    lua_thread.create(function()
+        local stuck = false
+        for _, slot in ipairs(slots) do
+            if takeAllStopRequested then break end
+            local entry = invBuf[containerType][slot]
+            if entry then
+                sendCefAction(('inventory.moveItemForce|{"slot": %d, "type": %d, "amount": %d}')
+                    :format(slot, containerType, entry.amount or 1))
+
+                local waited = 0
+                while invBuf[containerType][slot] and not takeAllStopRequested
+                    and waited < TAKEALL_SLOT_TIMEOUT * 1000 do
+                    wait(50)
+                    waited = waited + 50
+                end
+
+                if invBuf[containerType][slot] and not takeAllStopRequested then
+                    stuck = true -- no confirmation at all - likely own inventory full, further slots would fail the same way
+                    break
+                end
+            end
+        end
+
+        takeAllRunning = false
+        setTakeAllRunningJS(false)
+        if stuck then
+            notifyToast('error', 'Inventory Plus', 'Остановлено — похоже, инвентарь переполнен', 4000)
+        elseif not takeAllStopRequested then
+            notifyToast('success', 'Inventory Plus', 'Забрано предметов: ' .. #slots, 3000)
+        end
+    end)
+end
+
+local TAKEALL_TRIGGER = 'tmInvPlusTakeAll|'
+local TAKEALL_STOP_TRIGGER = 'tmInvPlusTakeAllStop'
+
+-- Packet 220, sub-command 18 out - a real outgoing action, unlike onReceivePacket above (17 in). window.cef.SendMessage
+-- routes through here; we suppress our own made-up action names (return false) so the server never sees them.
+function onSendPacket(id, bs)
+    if id ~= 220 then return end
+    raknetBitStreamIgnoreBits(bs, 8)
+    if raknetBitStreamReadInt8(bs) ~= 18 then
+        raknetBitStreamSetReadOffset(bs, 0)
+        return
+    end
+    local len = raknetBitStreamReadInt16(bs)
+    local ok, str = pcall(raknetBitStreamReadString, bs, len)
+    raknetBitStreamSetReadOffset(bs, 0)
+    if not ok or not str then return end
+
+    if str:find(TAKEALL_TRIGGER, 1, true) == 1 then
+        local ids = {}
+        for id in str:sub(#TAKEALL_TRIGGER + 1):gmatch('[^,]+') do ids[#ids + 1] = id end
+        startTakeAll(ids)
+        return false
+    end
+    if str:find(TAKEALL_STOP_TRIGGER, 1, true) == 1 then
+        takeAllStopRequested = true
+        return false
+    end
+end
+--endregion
+
+--region UPDATES (/ipupdate): only through the ArzHub manager, the script just says where to get them
+
+local UPDATE_MANIFEST_URL = 'https://arzhub.top/hub/manifest.json'
+local UPDATE_SCRIPT_ID = 'inventory-plus'
+local UPDATE_MANIFEST_TIMEOUT = 10 -- seconds.
+local MANAGER_URL = 'https://arzhub.top/hub'
+local VIA_MANAGER = 'Обновления - через менеджер ArzHub: {FFC870}' .. MANAGER_URL
+
+-- "2.10.0" -> 2010000, so versions compare numerically.
+local function versionNum(v)
+    local a, b, c = tostring(v or ''):match('^(%d+)%.(%d+)%.(%d+)$')
+    if not a then return nil end
+    return tonumber(a) * 1000000 + tonumber(b) * 1000 + tonumber(c)
+end
+
+-- Unguarded on purpose: removing a missing file is a harmless no-op.
+local function removeIfExists(path)
+    return os.remove(path)
+end
+
+-- Whichever of {callback, timeout} fires first wins, the other one is a no-op.
+local function withTimeout(seconds, onTimeout)
+    local done = false
+    lua_thread.create(function()
+        wait(seconds * 1000)
+        if not done then
+            done = true
+            onTimeout()
+        end
+    end)
+    return function()
+        if done then return false end
+        done = true
+        return true
+    end
+end
+
+local function updateStatus(msg)
+    sampAddChatMessage(tag .. cp(msg), -1)
+end
+
+-- Asked right before a line goes out, not at load: by then every script is loaded.
+local function managerRunning()
+    return script.find('ArzHub') ~= nil
+end
+
+-- Exactly one of onEntry(entry) / onError() fires.
+local function fetchManifestEntry(onEntry, onError)
+    local manifestPath = thisScript().path .. '.manifest.tmp'
+    removeIfExists(manifestPath)
+    local dl_status = moonloader.download_status
+    local claim = withTimeout(UPDATE_MANIFEST_TIMEOUT, function()
+        removeIfExists(manifestPath)
+        onError()
+    end)
+
+    -- Only the final status: at STATUS_ENDDOWNLOADDATA the file may not be in place yet, and decodeJson('') is logged as an exception even under pcall.
+    downloadUrlToFile(UPDATE_MANIFEST_URL, manifestPath, function(_, status)
+        if status ~= dl_status.STATUSEX_ENDDOWNLOAD or not claim() then return end
+        local content = readFile(manifestPath)
+        removeIfExists(manifestPath)
+        if not content or content == '' then
+            onError()
+            return
+        end
+        local ok, data = pcall(decodeJson, content)
+        if not ok or type(data) ~= 'table' or not data.scripts then
+            onError()
+            return
+        end
+        for _, item in ipairs(data.scripts) do
+            if item.id == UPDATE_SCRIPT_ID then
+                onEntry(item)
+                return
+            end
+        end
+        onError()
+    end)
+end
+
+-- Strictly "remote > local": a newer local build is never offered an older one.
+local function isNewer(entry)
+    local remote, current = versionNum(entry.version), versionNum(thisScript().version)
+    return remote and current and remote > current
+end
+
+local function newVersionText(entry)
+    return 'Вышла {FFC870}v' .. entry.version .. '{FFFFFF}. Обновить можно через менеджер ArzHub: {FFC870}' .. MANAGER_URL
+end
+
+local function checkForUpdate()
+    if managerRunning() then
+        updateStatus('Обновления - через менеджер: {FFC870}/hub')
+        return
+    end
+    fetchManifestEntry(
+        function(entry)
+            if isNewer(entry) then
+                updateStatus(newVersionText(entry))
+            else
+                updateStatus('У вас последняя версия {FFC870}v' .. thisScript().version .. '{FFFFFF}. ' .. VIA_MANAGER)
+            end
+        end,
+        function()
+            updateStatus('Не удалось проверить обновления. ' .. VIA_MANAGER)
+        end
+    )
+end
+
+-- Once at load, and only without the manager: silent unless a new version is out.
+local function checkForUpdateSilently()
+    if managerRunning() then return end
+    fetchManifestEntry(
+        function(entry)
+            if isNewer(entry) and not managerRunning() then updateStatus(newVersionText(entry)) end
+        end,
+        function() end
+    )
+end
+--endregion
+
+function main()
+    while not isSampAvailable() do wait(0) end
+
+    -- Leftovers of the old self-updater; .old stays as the way back to the previous build.
+    removeIfExists(thisScript().path .. '.tmp')
+    removeIfExists(thisScript().path .. '.manifest.tmp')
+
+    sampRegisterChatCommand('ipreload', function()
+        reloadNames()
+        sampAddChatMessage(tag .. cp('Запущено обновление списка предметов... Результат можно узнать, открыв любое окно с предметами.'), -1)
+    end)
+
+    -- Intentionally not advertised in the boot message below - hidden command.
+    sampRegisterChatCommand('ipexport', doExport)
+    sampRegisterChatCommand('ipupdate', function()
+        checkForUpdate()
+    end)
+
+    sampAddChatMessage(tag .. cp('Загружен {FFC870}v' .. thisScript().version .. '{FFFFFF}. Поиск и названия - в лавках, шкафах и складах.'), -1)
+
+    -- Delay the first inject: CEF starts asynchronously.
+    -- Then re-inject forever: it is the only way to catch a recreated CEF context (reconnect etc.), and within a live context the bootstrap's version guard makes it a cheap no-op.
+    -- Local packet emulation — no network traffic.
+    wait(2000)
+    local nextInject = 0
+    while true do
+        if os.clock() >= nextInject then
+            inject()
+            nextInject = os.clock() + 5
+        elseif lavkaSide ~= lavkaSideSent then
+            pushLavkaSide()
+        end
+        wait(100)
+    end
+end

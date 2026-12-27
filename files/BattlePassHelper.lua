@@ -1,13 +1,14 @@
 script_name('BattlePass Helper')
-script_author('TheMY3')
-script_version('1.2.2')
-
+script_author('ArzHub')
+script_version('1.5.1')
 -- Правки для Fam Helper: каталог заданий качает сам MoonLoader (effil и ssl не нужны), значки берутся
 -- из fAwesome6_solid хелпера, если отдельной fAwesome6 нет, об обновлениях сообщает меню хелпера.
--- Тема на форуме (актуальная версия, обсуждение): https://www.blast.hk/threads/257000/
+script_url('https://arzhub.top/hub/battlepass-helper')
+
+-- Script page (current version, changelog): https://arzhub.top/hub/battlepass-helper
 
 local imgui = require 'mimgui'
-local moonloader = require 'moonloader'  -- Needed for moonloader.download_status (self-update).
+local moonloader = require 'moonloader'  -- Needed for moonloader.download_status (the update check).
 local sampev = require 'samp.events'
 local inicfg = require 'inicfg'
 local encoding = require 'encoding'
@@ -31,16 +32,131 @@ local vk_ok, vkeys = pcall(require, 'vkeys')
 
 local new = imgui.new
 
+-- arzhub-theme:begin
+-- ArzHub palette (arzhub.top) and the mimgui style built from it; every ArzHub script carries this same block.
+local theme = {}
+do
+    local function rgb(hex, a)
+        return imgui.ImVec4(tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255,
+            tonumber(hex:sub(5, 6), 16) / 255, a or 1)
+    end
+    local function white(a) return imgui.ImVec4(1, 1, 1, a) end
+
+    theme.rgb = rgb
+    theme.bg = rgb('111213')         -- title bar, overlay background.
+    theme.surface = rgb('1e1f22')    -- window background.
+    theme.text = rgb('f2f2f2')
+    theme.text2 = rgb('bdbdbd')      -- secondary text.
+    theme.muted = rgb('ababab')      -- hints and captions.
+    theme.line = white(0.12)         -- borders and separators.
+    theme.accent = rgb('ff6a1a')
+    theme.accentLight = rgb('ffa31a')
+    theme.accentSoft = rgb('ffc870') -- highlighted values and commands.
+    theme.accentTint = rgb('ff6a1a', 0.55)
+    theme.ok = rgb('60ca5d')
+    theme.warn = rgb('f2c14a')
+    theme.bad = rgb('ff6b6b')
+
+    -- Colours and rounding only: spacing and padding belong to each window and are set after this call.
+    function theme.apply()
+        local style = imgui.GetStyle()
+        style.WindowRounding = 8.0
+        style.ChildRounding = 6.0
+        style.PopupRounding = 6.0
+        style.FrameRounding = 5.0
+        style.GrabRounding = 4.0
+        style.ScrollbarRounding = 6.0
+        style.TabRounding = 5.0
+        style.WindowBorderSize = 1.0
+        style.FrameBorderSize = 0.0 -- a border would swallow thin progress bars whole.
+
+        local hover, press = rgb('ff6a1a', 0.22), rgb('ff6a1a', 0.35)
+        local colors = {
+            Text = theme.text, TextDisabled = theme.muted,
+            WindowBg = theme.surface, ChildBg = white(0), PopupBg = theme.surface,
+            Border = theme.line, BorderShadow = white(0),
+            FrameBg = white(0.06), FrameBgHovered = white(0.10), FrameBgActive = white(0.14),
+            TitleBg = theme.bg, TitleBgActive = theme.bg, TitleBgCollapsed = theme.bg, MenuBarBg = theme.bg,
+            ScrollbarBg = white(0), ScrollbarGrab = white(0.16),
+            ScrollbarGrabHovered = rgb('ff6a1a', 0.6), ScrollbarGrabActive = theme.accent,
+            CheckMark = theme.accent, SliderGrab = theme.accent, SliderGrabActive = theme.accentLight,
+            Button = white(0.06), ButtonHovered = hover, ButtonActive = press,
+            Header = white(0.06), HeaderHovered = white(0.09), HeaderActive = rgb('ff6a1a', 0.25),
+            Separator = theme.line, SeparatorHovered = rgb('ff6a1a', 0.6), SeparatorActive = theme.accent,
+            ResizeGrip = white(0.08), ResizeGripHovered = rgb('ff6a1a', 0.6), ResizeGripActive = theme.accent,
+            Tab = white(0.06), TabHovered = hover, TabActive = theme.accentTint,
+            TabUnfocused = white(0.04), TabUnfocusedActive = white(0.08),
+            PlotLines = theme.accent, PlotLinesHovered = theme.accentLight,
+            PlotHistogram = theme.accent, PlotHistogramHovered = theme.accentLight,
+            TableHeaderBg = theme.bg, TableBorderStrong = theme.line, TableBorderLight = white(0.06),
+            TableRowBg = white(0), TableRowBgAlt = white(0.03),
+            TextSelectedBg = rgb('ff6a1a', 0.35), DragDropTarget = theme.accentLight, NavHighlight = theme.accent,
+            NavWindowingHighlight = white(0.7), NavWindowingDimBg = imgui.ImVec4(0, 0, 0, 0.5),
+            ModalWindowDimBg = imgui.ImVec4(0, 0, 0, 0.5),
+        }
+        for name, col in pairs(colors) do
+            -- A colour this mimgui build does not know is skipped, not fatal.
+            local ok, idx = pcall(function() return imgui.Col[name] end)
+            if ok and idx then style.Colors[idx] = col end
+        end
+    end
+
+    local function button(label, size)
+        if size then return imgui.Button(label, size) end
+        return imgui.Button(label)
+    end
+    -- One at a time: some builds ignore the count, and a leaked push kills imgui a few frames later.
+    local function pop(n)
+        for _ = 1, n do imgui.PopStyleColor(1) end
+    end
+
+    -- The single filled orange button of a window, for its main action.
+    function theme.primaryButton(label, size)
+        imgui.PushStyleColor(imgui.Col.Button, theme.accent)
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, theme.accentLight)
+        imgui.PushStyleColor(imgui.Col.ButtonActive, theme.accent)
+        imgui.PushStyleColor(imgui.Col.Text, theme.bg)
+        local pressed = button(label, size)
+        pop(4)
+        return pressed
+    end
+
+    -- A button with an on state: orange fill and white text while on.
+    function theme.toggleButton(label, on, size)
+        if on then
+            imgui.PushStyleColor(imgui.Col.Button, theme.accentTint)
+            imgui.PushStyleColor(imgui.Col.Text, theme.text)
+        end
+        local pressed = button(label, size)
+        if on then pop(2) end
+        return pressed
+    end
+end
+-- arzhub-theme:end
+
 -- =========================================================================
 -- Constants
 -- =========================================================================
 
-local TAG = '{FFA500}[TM] BattlePass Helper{FFFFFF}: '
-local FORUM_URL = 'https://www.blast.hk/threads/257000/'  -- Manual fallback when self-update fails.
+local TAG = '{FFA31A}[ArzHub] BattlePass Helper{FFFFFF}: '
 local API_URL = 'https://server-api.arizona.games/client/json/table/get?project=arizona&server=1&key=bp_mission_default'
 
 -- inicfg wants a path relative to moonloader/config, io and createDirectory want an absolute one, so both are built from the same piece.
-local CFG_SUB = 'TheMY3/battlepass'
+local CFG_SUB = 'ArzHub/battlepass-helper'
+
+-- One-time move of the whole folder from the old place, before the first read; a failed move keeps the old folder and is retried next load.
+do
+    local base = getWorkingDirectory() .. '\\config\\'
+    local old, new = base .. 'TheMY3\\battlepass', base .. 'ArzHub\\battlepass-helper'
+    if not doesDirectoryExist(new) and doesDirectoryExist(old) then
+        createDirectory(base .. 'ArzHub')
+        if not os.rename(old, new) then
+            print('config move failed, still using ' .. old)
+            CFG_SUB = 'TheMY3/battlepass'
+        end
+    end
+end
+
 local CFG_PATH = CFG_SUB .. '/config.ini'
 local CFG_DIR = getWorkingDirectory() .. '\\config\\' .. (CFG_SUB:gsub('/', '\\'))
 local CATALOG_PATH = CFG_DIR .. '\\catalog.json'
@@ -48,6 +164,9 @@ local CATALOG_PATH = CFG_DIR .. '\\catalog.json'
 local REFRESH_COOLDOWN = 1
 local REFRESH_TIMEOUT = 8 -- how long we wait for the data burst.
 local SNAPSHOT_FRESH = 60 -- a snapshot younger than this needs no refresh on /bp.
+-- While an event pass runs, /battlepass opens a pass chooser first; this is the card sent for the main pass.
+-- The chooser's CSS classes are swapped: card 0 carries item--event yet is BATTLE PASS. Card 1 is the event pass.
+local CHOOSER_BP_CARD = 0
 
 -- Trebuchet MS Bold, the very face mimgui bakes as its default: the smallest preset is indistinguishable from having no setting at all. Bold for the descriptions too - over grass and sand a regular weight loses even with a shadow, and the hierarchy rests on size and colour anyway.
 local FONT_FILE = 'trebucbd.ttf'
@@ -58,14 +177,16 @@ local FONT_PRESETS = {
     { name = 'крупный', title = 20, desc = 18, width = 425 },
 }
 
-local COL_TEXT = imgui.ImVec4(1.00, 1.00, 1.00, 1.00)
-local COL_PINNED = imgui.ImVec4(1.00, 0.84, 0.00, 1.00)
-local COL_DONE = imgui.ImVec4(0.50, 0.80, 0.50, 1.00)
-local COL_DIM = imgui.ImVec4(0.82, 0.82, 0.86, 1.00)
-local COL_MUTED = imgui.ImVec4(0.66, 0.66, 0.70, 1.00)
-local COL_ALERT = imgui.ImVec4(1.00, 0.42, 0.35, 1.00)
+local COL_TEXT = theme.text
+local COL_PINNED = imgui.ImVec4(1.00, 0.84, 0.00, 1.00) -- Gold, not the theme orange: it reads better over the game.
+local COL_DONE = theme.ok
+local COL_DIM = theme.text2
+local COL_MUTED = theme.muted
+local COL_ALERT = theme.bad
+local COL_BAN_HOVER = imgui.ImVec4(COL_ALERT.x, COL_ALERT.y, COL_ALERT.z, 0.35)
+local COL_BAN_ACTIVE = imgui.ImVec4(COL_ALERT.x, COL_ALERT.y, COL_ALERT.z, 0.55)
 local COL_SHADOW = imgui.ImVec4(0.00, 0.00, 0.00, 0.95)
-local COL_BAR = imgui.ImVec4(0.26, 0.59, 0.98, 0.90)
+local COL_BAR = theme.accent
 
 -- =========================================================================
 -- State
@@ -127,10 +248,11 @@ local config = inicfg.load({
         pinned = '',
         hidden = '',
         blacklist = '',
+        favorite = '', -- starred quests, pinned in every cycle; kept across cycles like the blacklist.
     },
 }, CFG_PATH)
 
-local pinned, hidden, blacklist = {}, {}, {}
+local pinned, hidden, blacklist, favorite = {}, {}, {}, {}
 
 -- Comma separated id list -> set.
 local function parseIds(str)
@@ -147,6 +269,15 @@ local function dumpIds(set)
     return table.concat(list, ',')
 end
 
+-- One level at a time: config\\ArzHub may not exist yet either.
+local function ensureCfgDir()
+    local dir = getWorkingDirectory() .. '\\config'
+    for part in CFG_SUB:gmatch('[^/]+') do
+        dir = dir .. '\\' .. part
+        if not doesDirectoryExist(dir) then createDirectory(dir) end
+    end
+end
+
 local function saveConfig()
     config.settings.overlay_desc = cfgDesc[0]
     config.settings.overlay_font = cfgFont[0]
@@ -154,13 +285,15 @@ local function saveConfig()
     config.state.pinned = dumpIds(pinned)
     config.state.hidden = dumpIds(hidden)
     config.state.blacklist = dumpIds(blacklist)
-    if not doesDirectoryExist(CFG_DIR) then createDirectory(CFG_DIR) end
+    config.state.favorite = dumpIds(favorite)
+    ensureCfgDir()
     inicfg.save(config, CFG_PATH)
 end
 
 pinned = parseIds(config.state.pinned)
 hidden = parseIds(config.state.hidden)
 blacklist = parseIds(config.state.blacklist)
+favorite = parseIds(config.state.favorite)
 cfgDesc[0] = tonumber(config.settings.overlay_desc) or DESC_PINNED
 cfgFont[0] = math.min(math.max(tonumber(config.settings.overlay_font) or 1, 1), #FONT_PRESETS)
 cfgBg[0] = math.min(math.max(tonumber(config.settings.overlay_bg) or 0, 0), 1)
@@ -181,7 +314,7 @@ local function chat(msg)
     sampAddChatMessage(TAG .. cyr(msg), -1)
 end
 
--- Whole file as a string, or nil when it is not there. Shared by the catalog cache and the self-update region.
+-- Whole file as a string, or nil when it is not there. Shared by the catalog cache and the update check.
 local function readFile(path)
     local f = io.open(path, 'rb')
     if not f then return nil end
@@ -240,7 +373,7 @@ local function applyCatalog(body)
 end
 
 local function saveCatalog(body)
-    if not doesDirectoryExist(CFG_DIR) then createDirectory(CFG_DIR) end
+    ensureCfgDir()
     local f = io.open(CATALOG_PATH, 'wb')
     if not f then return end
     f:write(body)
@@ -258,8 +391,7 @@ local function downloadCatalog(onDone)
     catalogError = nil
 
     lua_thread.create(function()
-        if not doesDirectoryExist(getWorkingDirectory() .. '\\config\\TheMY3') then createDirectory(getWorkingDirectory() .. '\\config\\TheMY3') end
-        if not doesDirectoryExist(CFG_DIR) then createDirectory(CFG_DIR) end
+        ensureCfgDir()
         local tmp = CATALOG_PATH .. '.tmp'
         os.remove(tmp)
         local done, t = false, os.clock()
@@ -304,6 +436,23 @@ local function isDone(q)
     return q.curr >= q.max
 end
 
+-- Pinned for this cycle or starred for good.
+local function isPinned(id)
+    return pinned[id] or favorite[id]
+end
+
+-- A quest carries one mark at a time: 'pin', 'star', 'hide' or 'black'; nil clears it.
+local function setMark(id, mark)
+    pinned[id], favorite[id], hidden[id], blacklist[id] = nil, nil, nil, nil
+    if mark == 'pin' then pinned[id] = true
+    elseif mark == 'star' then favorite[id] = true
+    elseif mark == 'hide' then hidden[id] = true
+    elseif mark == 'black' then blacklist[id] = true
+    end
+    saveConfig()
+    listDirty = true
+end
+
 local function percent(q)
     if q.max <= 0 then return 0 end
     return math.min(q.curr / q.max, 1.0)
@@ -323,18 +472,41 @@ local function sortGroup(list)
     return started
 end
 
+-- Every id of a lasting mark, including quests outside the current set: those can still be seen and cleared. Current ones first, then by title.
+local function markedList(set)
+    local current = {}
+    for _, q in ipairs(quests) do current[q.id] = q end
+
+    local list = {}
+    for id in pairs(set) do
+        local entry = current[id] or catalog[id]
+        list[#list + 1] = {
+            id = id,
+            title = entry and entry.title or ('Задание #' .. id),
+            description = entry and entry.description,
+            absent = not current[id],
+        }
+    end
+    table.sort(list, function(a, b)
+        if a.absent ~= b.absent then return not a.absent end
+        if a.title ~= b.title then return a.title < b.title end
+        return a.id < b.id
+    end)
+    return list
+end
+
 local function rebuildList()
     local pin, active, done = {}, {}, {}
-    local hid, black = {}, {}
+    local hid = {}
 
     for _, q in ipairs(quests) do
         if blacklist[q.id] then
-            black[#black + 1] = q
+            -- Listed from the id set below, together with the ones outside this set.
         elseif isDone(q) then
             done[#done + 1] = q
         elseif hidden[q.id] then
             hid[#hid + 1] = q
-        elseif pinned[q.id] then
+        elseif isPinned(q.id) then
             pin[#pin + 1] = q
         else
             active[#active + 1] = q
@@ -342,7 +514,7 @@ local function rebuildList()
     end
 
     sorted = { pin = sortGroup(pin), active = sortGroup(active), done = done,
-        hidden = hid, black = black }
+        hidden = hid, black = markedList(blacklist), fav = markedList(favorite) }
 
     -- Blacklisted and hidden quests drop out of the counter entirely.
     local total, complete = 0, 0
@@ -356,7 +528,7 @@ local function rebuildList()
     listDirty = false
 end
 
--- Wipes pins and hides when the quest cycle has rolled over.
+-- Wipes pins and hides when the quest cycle has rolled over; stars and the blacklist stay.
 local function syncCycle()
     if bp.resetAt <= 0 then return end
     if tonumber(config.state.cycle) ~= bp.resetAt then
@@ -404,6 +576,7 @@ local function completeByTitle(title)
     end
     if not best then return false end
     best.curr = best.max
+    -- The pin was for this cycle only; a star stays for the next one.
     pinned[best.id] = nil
     listDirty = true
     return true
@@ -489,7 +662,7 @@ local function renderOverlayRow(q, col)
     rightAligned(progressText(q), col, true)
 
     local wantDesc = (cfgDesc[0] == DESC_ALL)
-        or (cfgDesc[0] == DESC_PINNED and pinned[q.id])
+        or (cfgDesc[0] == DESC_PINNED and isPinned(q.id))
     if wantDesc and q.description then
         pushSmall()
         shadowText(q.description, COL_DIM, imgui.GetWindowContentRegionMax().x)
@@ -551,14 +724,46 @@ end
 -- Window rendering
 -- =========================================================================
 
-local BTN_ZONE = 84 -- room reserved on the right for the three row buttons.
+-- Row buttons left to right: icon name and the letter shown without fAwesome6.
+local ROW_ICONS = { { 'thumbtack', 'P' }, { 'star', 'S' }, { 'eye-slash', 'H' }, { 'ban', 'X' } }
+local BTN_GAP = 6 -- between the progress numbers and the first button.
+local BTN_SPACING = 4 -- between the row buttons, tighter than ItemSpacing.
+local BTN_PAD_Y = 2 -- vertical padding; the button is raised by as much to stay centred on the title.
+local btnShift = 0 -- how far the last row's buttons overshot the right edge, applied from the next frame.
+
+-- First guess at the width of the four row buttons; rounding inside imgui is caught by btnShift.
+local function rowButtonsWidth()
+    local style = imgui.GetStyle()
+    local w = BTN_SPACING * (#ROW_ICONS - 1)
+    for _, ic in ipairs(ROW_ICONS) do
+        w = w + imgui.CalcTextSize(icon(ic[1], ic[2])).x + style.FramePadding.x * 2
+    end
+    return w
+end
+
+-- Row buttons are a little taller than the text and light up through the theme while on.
+local function rowButton(label, on)
+    local pad = imgui.GetStyle().FramePadding
+    imgui.PushStyleVarVec2(imgui.StyleVar.FramePadding, imgui.ImVec2(pad.x, BTN_PAD_Y))
+    local pressed = theme.toggleButton(label, on)
+    imgui.PopStyleVar(1)
+    return pressed
+end
+
+-- Empty space the size of a row button.
+local function rowButtonSlot(label)
+    local pad = imgui.GetStyle().FramePadding
+    local size = imgui.CalcTextSize((label:gsub('##.*$', '')))
+    imgui.Dummy(imgui.ImVec2(size.x + pad.x * 2, size.y + BTN_PAD_Y * 2))
+end
 
 local function renderWindowRow(q, col)
     imgui.PushIDInt(q.id)
     local startPos = imgui.GetCursorPos()
 
     imgui.TextColored(col, q.title)
-    rightAligned(progressText(q), col, false, BTN_ZONE)
+    local zone = rowButtonsWidth() + btnShift
+    rightAligned(progressText(q), col, false, zone + BTN_GAP)
 
     -- Full width: the buttons sit on the title row only, the space under them is free.
     if q.description then
@@ -578,48 +783,62 @@ local function renderWindowRow(q, col)
     -- Buttons are placed absolutely at the row top, so a wrapped description does not drag them down.
     local endPos = imgui.GetCursorPos()
     imgui.SetCursorPos(imgui.ImVec2(
-        imgui.GetWindowContentRegionMax().x - BTN_ZONE + 6, startPos.y))
+        imgui.GetWindowContentRegionMax().x - zone, startPos.y - BTN_PAD_Y))
 
-    if imgui.SmallButton(icon('thumbtack', 'P') .. '##pin') then
-        pinned[q.id] = not pinned[q.id] or nil
-        saveConfig()
-        listDirty = true
+    local pinLabel = icon('thumbtack', 'P') .. '##pin'
+    if favorite[q.id] then
+        -- The star already pins it: the pin is left out, but its slot stays so the other buttons do not shift.
+        rowButtonSlot(pinLabel)
+    else
+        if rowButton(pinLabel, pinned[q.id]) then setMark(q.id, not pinned[q.id] and 'pin' or nil) end
+        if imgui.IsItemHovered() then
+            imgui.SetTooltip(pinned[q.id] and 'Открепить' or 'Закрепить до сброса заданий')
+        end
     end
-    if imgui.IsItemHovered() then imgui.SetTooltip('Закрепить наверх') end
 
-    imgui.SameLine()
-    if imgui.SmallButton(icon('eye-slash', 'H') .. '##hide') then
-        hidden[q.id] = not hidden[q.id] or nil
-        saveConfig()
-        listDirty = true
+    imgui.SameLine(0, BTN_SPACING)
+    if rowButton(icon('star', 'S') .. '##star', favorite[q.id]) then
+        setMark(q.id, not favorite[q.id] and 'star' or nil)
     end
+    if imgui.IsItemHovered() then
+        imgui.SetTooltip(favorite[q.id] and 'Убрать из избранного' or 'В избранное: автозакрепление после каждого сброса заданий')
+    end
+
+    imgui.SameLine(0, BTN_SPACING)
+    if rowButton(icon('eye-slash', 'H') .. '##hide', false) then setMark(q.id, 'hide') end
     if imgui.IsItemHovered() then imgui.SetTooltip('Скрыть до сброса заданий') end
 
-    imgui.SameLine()
-    -- "ban", not a trash can: the quest is not deleted, it stops being shown.
-    if imgui.SmallButton(icon('ban', 'X') .. '##bl') then
-        blacklist[q.id] = true
-        pinned[q.id] = nil
-        saveConfig()
-        listDirty = true
-    end
+    imgui.SameLine(0, BTN_SPACING)
+    -- "ban", not a trash can: the quest is not deleted, it stops being shown. Red on hover: this one is for good.
+    imgui.PushStyleColor(imgui.Col.ButtonHovered, COL_BAN_HOVER)
+    imgui.PushStyleColor(imgui.Col.ButtonActive, COL_BAN_ACTIVE)
+    local banned = rowButton(icon('ban', 'X') .. '##bl', false)
+    imgui.PopStyleColor(1)
+    imgui.PopStyleColor(1)
+    if banned then setMark(q.id, 'black') end
     if imgui.IsItemHovered() then imgui.SetTooltip('В чёрный список навсегда') end
+
+    -- Where the last button really ended against the right edge; the next frame moves the group by the difference.
+    local over = imgui.GetItemRectMax().x - (imgui.GetWindowPos().x + imgui.GetWindowContentRegionMax().x)
+    if math.abs(over) >= 0.5 then btnShift = math.min(math.max(btnShift + over, -20), 20) end
 
     imgui.SetCursorPos(endPos)
     imgui.Separator()
     imgui.PopID()
 end
 
--- Title, description and a restore button; used by both buried sections.
-local function renderBuriedRow(q)
+-- Title, description and a button that clears the mark; used by every collapsible section of marked quests.
+local function renderBuriedRow(q, button)
     imgui.PushIDInt(q.id)
     imgui.TextColored(COL_DIM, q.title)
-    imgui.SameLine(imgui.GetWindowContentRegionMax().x - 62)
-    if imgui.SmallButton('Вернуть##restore') then
-        hidden[q.id] = nil
-        blacklist[q.id] = nil
-        saveConfig()
-        listDirty = true
+    local label = button .. '##restore'
+    local w = imgui.CalcTextSize(button).x + imgui.GetStyle().FramePadding.x * 2
+    imgui.SameLine(imgui.GetWindowContentRegionMax().x - w)
+    if imgui.SmallButton(label) then setMark(q.id, nil) end
+    if q.absent then
+        pushSmall()
+        imgui.TextColored(COL_MUTED, 'нет в текущем наборе')
+        popSmall()
     end
     if q.description then
         pushSmall()
@@ -632,7 +851,7 @@ local function renderBuriedRow(q)
 end
 
 -- Collapsible section with an explanation of what "buried" means here.
-local function renderBuriedSection(title, note, list)
+local function renderBuriedSection(title, note, list, button)
     if #list == 0 then return end
     -- The count is in the label but not in the id: otherwise the section would collapse itself every time the number changes.
     if not imgui.CollapsingHeader(title .. ': ' .. #list .. '##sect_' .. title) then return end
@@ -645,7 +864,7 @@ local function renderBuriedSection(title, note, list)
 
     imgui.Separator()
     for _, q in ipairs(list) do
-        renderBuriedRow(q)
+        renderBuriedRow(q, button or 'Вернуть')
         imgui.Separator()
     end
     imgui.Spacing()
@@ -705,7 +924,7 @@ local function renderWindow()
     -- Refresh button and the freshness note share the right edge.
     imgui.SameLine(imgui.GetWindowContentRegionMax().x - REFRESH_W)
     imgui.BeginGroup()
-    if imgui.Button(iconLabel('rotate', 'Обновить прогресс'), imgui.ImVec2(REFRESH_W, 26)) then
+    if theme.primaryButton(iconLabel('rotate', 'Обновить прогресс'), imgui.ImVec2(REFRESH_W, 26)) then
         requestRefresh(false)
     end
     pushSmall()
@@ -718,13 +937,15 @@ local function renderWindow()
     imgui.Separator()
 
     imgui.BeginChild('##list', imgui.ImVec2(0, -LIST_BOTTOM), false)
+    -- Room for the row buttons, raised above the first title.
+    imgui.SetCursorPosY(imgui.GetCursorPosY() + BTN_PAD_Y)
 
     if catalogLoading then
         imgui.TextColored(COL_DIM, 'Качаю каталог...')
     elseif catalogCount == 0 then
         imgui.TextWrapped('Каталог заданий не загружен' ..
             (catalogError and (': ' .. catalogError) or '') ..
-            '. Скачать заново: /bpload')
+            '. Нажми обновление: каталог скачается заново.')
     elseif isStale() then
         imgui.TextColored(COL_ALERT, 'Задания сброшены, нужно обновить')
     elseif #quests == 0 then
@@ -747,12 +968,16 @@ local function renderWindow()
                 end
             end
         end
+        renderBuriedSection('Избранное',
+            'Эти задания закрепляются автоматически после каждого сброса заданий.',
+            sorted.fav, 'Убрать')
+
         renderBuriedSection('Скрытые задания',
-            'Скрываются только до обновления заданий: когда набор сменится, они вернутся в общий список сами.',
+            'Эти задания скрываются до следующего сброса заданий.',
             sorted.hidden)
 
         renderBuriedSection('Чёрный список',
-            'Эти задания не показываются в списке активных никогда, в том числе после обновления заданий.',
+            'Эти задания скрываются автоматически после каждого сброса заданий.',
             sorted.black)
     end
 
@@ -844,10 +1069,8 @@ imgui.OnInitialize(function()
         end
     end)
 
+    theme.apply()
     local style = imgui.GetStyle()
-    style.WindowRounding = 8.0
-    style.ChildRounding = 6.0
-    style.FrameRounding = 5.0
     style.ScrollbarSize = 10.0
     style.ItemSpacing = imgui.ImVec2(8, 4)
     style.WindowPadding = imgui.ImVec2(10, 8)
@@ -904,7 +1127,7 @@ imgui.OnFrame(function() return winOn[0] end, function(player)
     imgui.SetNextWindowSize(imgui.ImVec2(w, h), overlay and imgui.Cond.Always or cond)
 
     if bg > 0 then
-        imgui.PushStyleColor(imgui.Col.WindowBg, imgui.ImVec4(0.06, 0.06, 0.08, bg))
+        imgui.PushStyleColor(imgui.Col.WindowBg, theme.rgb('111213', bg))
     end
     -- Only the overlay swaps fonts: the menu layout is tuned for the default one.
     if overlay and preset then imgui.PushFont(preset.title) end
@@ -967,7 +1190,22 @@ function onReceivePacket(id, bs)
             or raknetBitStreamReadString(bs, length)
         if not str then return end
 
-        if str:find('event.battlePass.initializeBattlePassData', 1, true) then
+        if str:find('event.setActiveView', 1, true) and str:find('BattlePassChose', 1, true) then
+            -- Pick the main pass only for our own refresh: a chooser the player opened is theirs.
+            if weOpened and os.clock() < refreshDeadline then
+                sendCef('battlePassChose.select|' .. CHOOSER_BP_CARD)
+            end
+
+        elseif str:find('event.setActiveView', 1, true) and str:find('"EventPass"', 1, true) then
+            -- Our pick landed on the event pass: the chooser changed, close it and leave the fix to a release.
+            if weOpened and os.clock() < refreshDeadline then
+                weOpened = false
+                sendCef('eventPass.exit')
+                chat('Окно выбора пропуска изменилось: поставь {FFC870}CHOOSER_BP_CARD = '
+                    .. (1 - CHOOSER_BP_CARD) .. '{FFFFFF} в начале скрипта')
+            end
+
+        elseif str:find('event.battlePass.initializeBattlePassData', 1, true) then
             local payload = str:match('`(.+)`')
             local ok, data = pcall(decodeJson, payload or '')
             if ok and type(data) == 'table' and data[1] then
@@ -1036,29 +1274,28 @@ function sampev.onServerMessage(color, rawText)
 end
 
 -- =========================================================================
--- Self-update
+-- UPDATES (/bpupdate): only through the ArzHub manager, the script just says where to get them
 -- =========================================================================
 
-local UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/TheMY3/arzhub-scripts/main/manifest.json'
-local UPDATE_BASE_URL = 'https://raw.githubusercontent.com/TheMY3/arzhub-scripts/main/'
+local UPDATE_MANIFEST_URL = 'https://arzhub.top/hub/manifest.json'
 local UPDATE_SCRIPT_ID = 'battlepass-helper'
 local UPDATE_MANIFEST_TIMEOUT = 10 -- seconds.
-local UPDATE_FILE_TIMEOUT = 30 -- seconds, file is bigger than the manifest.
+local MANAGER_URL = 'https://arzhub.top/hub'
+local VIA_MANAGER = 'Обновления - через менеджер ArzHub: {FFC870}' .. MANAGER_URL
 
--- "2.10.0" -> 2010000, so remote/local compare numerically instead of lexicographically. Nothing to keep in sync manually, unlike a stored version_num.
+-- "2.10.0" -> 2010000, so versions compare numerically.
 local function versionNum(v)
     local a, b, c = tostring(v or ''):match('^(%d+)%.(%d+)%.(%d+)$')
     if not a then return nil end
     return tonumber(a) * 1000000 + tonumber(b) * 1000 + tonumber(c)
 end
 
--- os.remove is called unguarded on purpose: with doesFileExist in front leftovers survived the cleanup on a real client, and removing a file that is not there is a harmless no-op.
+-- Unguarded on purpose: removing a missing file is a harmless no-op.
 local function removeIfExists(path)
     return os.remove(path)
 end
 
--- Guards an async downloadUrlToFile callback with a timeout: whichever of {the real callback, the timeout} fires first wins and calls its own logic; the loser is a silent no-op.
--- downloadUrlToFile has no cancel API, so a late callback after a timeout isn't stopped - it just finds the claim already taken and does nothing.
+-- Whichever of {callback, timeout} fires first wins, the other one is a no-op.
 local function withTimeout(seconds, onTimeout)
     local done = false
     lua_thread.create(function()
@@ -1075,113 +1312,19 @@ local function withTimeout(seconds, onTimeout)
     end
 end
 
--- current -> current.old, tmp -> current; rolls back on failure so a broken rename never leaves neither file in place. current.old is left behind on success as a manual-recovery copy.
-local function atomicReplace(targetPath, tempPath)
-    local oldPath = targetPath .. '.old'
-    removeIfExists(oldPath)
-    if not os.rename(targetPath, oldPath) then
-        return false, 'не смог отложить текущий файл в сторону'
-    end
-    if not os.rename(tempPath, targetPath) then
-        os.rename(oldPath, targetPath) -- rollback
-        return false, 'не смог поставить новый файл на место, откатил обратно'
-    end
-    return true
+-- Asked right before a line goes out, not at load: by then every script is loaded.
+local function managerRunning()
+    return script.find('ArzHub') ~= nil
 end
 
-local function manualUrl(entry)
-    return (entry and entry.topic and entry.topic ~= '') and entry.topic or FORUM_URL
-end
-
--- Most failures pass on their own: GitHub caches files for about 5 minutes.
-local UPDATE_RETRY = ', повторите через пару минут или скачайте вручную: {5CC9FF}'
-local UPDATE_FAIL_TEXT = {
-    timeout = 'Сервер не ответил' .. UPDATE_RETRY,
-    empty = 'Файл не скачался' .. UPDATE_RETRY,
-    broken = 'Пришёл битый файл' .. UPDATE_RETRY,
-    missing = 'Скрипта нет в списке версий, скачайте вручную: {5CC9FF}',
-    replace = 'Файл не заменился, старая версия на месте. Скачайте вручную: {5CC9FF}',
-}
-
-local function updateFailed(kind, entry)
-    chat(UPDATE_FAIL_TEXT[kind] .. manualUrl(entry))
-end
-
--- Set when the new file is in place; main() reloads on its next tick, so no thread of ours is left mid-call.
-local reloadPending = false
-
-local function finishUpdate(entry, tempPath)
-    local content = readFile(tempPath)
-    local gotVersion = content and content:match("script_version%(['\"]([%d%.]+)['\"]%)")
-
-    if not gotVersion then
-        removeIfExists(tempPath)
-        updateFailed('broken', entry)
-        return
-    end
-    if gotVersion == thisScript().version then
-        -- Manifest already points at the new version but the raw.githubusercontent.com CDN edge is still serving the previous file - a stale-cache race, not a real failure.
-        removeIfExists(tempPath)
-        chat('Сервер ещё отдаёт старую версию, повторите через пару минут.')
-        return
-    end
-    if gotVersion ~= entry.version then
-        removeIfExists(tempPath)
-        -- The file and the manifest are cached separately, so this is the CDN too.
-        chat('Сервер отдал v' .. gotVersion .. ' вместо v' .. entry.version .. ', повторите через пару минут.')
-        return
-    end
-
-    local ok, err = atomicReplace(thisScript().path, tempPath)
-    if not ok then
-        removeIfExists(tempPath)
-        updateFailed('replace', entry)
-        return
-    end
-
-    -- ML-AutoReboot reloads a changed file by itself; a reload of ours on top kills the fresh copy mid-start.
-    if script.find('ML-AutoReboot') then
-        chat('Обновлено до {5CC9FF}v' .. entry.version .. '{FFFFFF}, скрипт перезагрузится сам.')
-        return
-    end
-    chat('Обновлено до {5CC9FF}v' .. entry.version .. '{FFFFFF}, перезагружаю скрипт...')
-    reloadPending = true
-end
-
-local function downloadUpdate(entry)
-    -- Called from inside the manifest downloadUrlToFile's own callback - calling downloadUrlToFile again immediately (same tick) throws "device or resource busy", the native
-    -- downloader hasn't released its handle yet. A tick of delay in its own thread fixes it.
-    lua_thread.create(function()
-        wait(250)
-        local tempPath = thisScript().path .. '.tmp'
-        removeIfExists(tempPath)
-        local dl_status = moonloader.download_status
-        local claim = withTimeout(UPDATE_FILE_TIMEOUT, function()
-            removeIfExists(tempPath)
-            updateFailed('timeout', entry)
-        end)
-        -- Only the final status: at STATUS_ENDDOWNLOADDATA the file may not be in place yet.
-        downloadUrlToFile(UPDATE_BASE_URL .. entry.path, tempPath, function(_, status)
-            if status ~= dl_status.STATUSEX_ENDDOWNLOAD or not claim() then return end
-            local content = readFile(tempPath)
-            if not content or content == '' then
-                removeIfExists(tempPath)
-                updateFailed('empty', entry)
-                return
-            end
-            finishUpdate(entry, tempPath)
-        end)
-    end)
-end
-
--- Fetches manifest.json and hands the entry for UPDATE_SCRIPT_ID to onEntry(entry). onError(why) covers everything else (fetch failure, timeout, bad JSON, missing entry) - exactly one fires.
+-- Exactly one of onEntry(entry) / onError() fires.
 local function fetchManifestEntry(onEntry, onError)
     local manifestPath = thisScript().path .. '.manifest.tmp'
     removeIfExists(manifestPath)
     local dl_status = moonloader.download_status
     local claim = withTimeout(UPDATE_MANIFEST_TIMEOUT, function()
         removeIfExists(manifestPath)
-        onError('timeout')
+        onError()
     end)
 
     -- Only the final status: at STATUS_ENDDOWNLOADDATA the file may not be in place yet, and decodeJson('') is logged as an exception even under pcall.
@@ -1190,55 +1333,59 @@ local function fetchManifestEntry(onEntry, onError)
         local content = readFile(manifestPath)
         removeIfExists(manifestPath)
         if not content or content == '' then
-            onError('empty')
+            onError()
             return
         end
         local ok, data = pcall(decodeJson, content)
-        if not ok or not data or not data.scripts then
-            onError('broken')
+        if not ok or type(data) ~= 'table' or not data.scripts then
+            onError()
             return
         end
-
-        local entry
         for _, item in ipairs(data.scripts) do
-            if item.id == UPDATE_SCRIPT_ID then entry = item break end
+            if item.id == UPDATE_SCRIPT_ID then
+                onEntry(item)
+                return
+            end
         end
-        if not entry then
-            onError('missing')
-            return
-        end
-        onEntry(entry)
+        onError()
     end)
 end
 
+-- Strictly "remote > local": a newer local build is never offered an older one.
+local function isNewer(entry)
+    local remote, current = versionNum(entry.version), versionNum(thisScript().version)
+    return remote and current and remote > current
+end
+
+local function newVersionText(entry)
+    return 'Вышла {FFC870}v' .. entry.version .. '{FFFFFF}. Обновить можно через менеджер ArzHub: {FFC870}' .. MANAGER_URL
+end
+
 local function checkForUpdate()
-    chat('Проверяю обновления...')
+    if managerRunning() then
+        chat('Обновления - через менеджер: {FFC870}/hub')
+        return
+    end
     fetchManifestEntry(
         function(entry)
-            -- Strictly "remote > local", not "remote ~= local" - downgrade is intentionally unsupported (a manifest rollback would otherwise fight a newer local dev build).
-            local remote, current = versionNum(entry.version), versionNum(thisScript().version)
-            if not remote or not current or remote <= current then
-                chat('У вас последняя версия (v' .. thisScript().version .. ').')
-                return
+            if isNewer(entry) then
+                chat(newVersionText(entry))
+            else
+                chat('У вас последняя версия {FFC870}v' .. thisScript().version .. '{FFFFFF}. ' .. VIA_MANAGER)
             end
-            chat('Найдено обновление: v' .. entry.version .. '. Скачиваю...')
-            downloadUpdate(entry)
         end,
-        function(kind)
-            updateFailed(kind)
+        function()
+            chat('Не удалось проверить обновления. ' .. VIA_MANAGER)
         end
     )
 end
 
--- Passive check fired once at load: silent when there's nothing to report (up to date, manifest unreachable, whatever) - one line when an update actually exists. Never downloads
--- anything itself, just points at the update command.
+-- Once at load, and only without the manager: silent unless a new version is out.
 local function checkForUpdateSilently()
+    if managerRunning() then return end
     fetchManifestEntry(
         function(entry)
-            local remote, current = versionNum(entry.version), versionNum(thisScript().version)
-            if remote and current and remote > current then
-                chat('Доступна новая версия {5CC9FF}v' .. entry.version .. '{FFFFFF}! Обновить: {5CC9FF}/bpupdate')
-            end
+            if isNewer(entry) and not managerRunning() then chat(newVersionText(entry)) end
         end,
         function() end
     )
@@ -1251,15 +1398,13 @@ end
 function main()
     while not isSampAvailable() do wait(100) end
 
-    -- Remnants of an interrupted update (game closed mid-download etc.) - clean before anything else.
-    -- .old is deliberately not touched: it is the previous build, the only way back from an update that turned out broken. One generation at most - atomicReplace overwrites it every time. MoonLoader will not pick it up, the extension is not .lua.
+    -- Leftovers of the old self-updater; .old stays as the way back to the previous build.
     removeIfExists(thisScript().path .. '.tmp')
     removeIfExists(thisScript().path .. '.manifest.tmp')
 
-    chat('Загружен {5CC9FF}v' .. thisScript().version .. '{FFFFFF}. Список: {5CC9FF}/bp'
-        .. '{FFFFFF}. Режим: {5CC9FF}' .. keyLabel(config.settings.toggle_key)
-        .. '{FFFFFF}. Обновить: {5CC9FF}' .. keyLabel(config.settings.refresh_key)
-        .. '{FFFFFF}. Каталог: {5CC9FF}/bpload')
+    chat('Загружен {FFC870}v' .. thisScript().version .. '{FFFFFF}. Список: {FFC870}/bp'
+        .. '{FFFFFF}. Режим: {FFC870}' .. keyLabel(config.settings.toggle_key)
+        .. '{FFFFFF}. Обновить: {FFC870}' .. keyLabel(config.settings.refresh_key))
 
     -- Catalog first: without it a snapshot has nothing to join against.
     if not loadCatalogFromDisk() then
@@ -1285,21 +1430,11 @@ function main()
         if age > SNAPSHOT_FRESH or isStale() then requestRefresh(false) end
     end)
 
-    -- Kept as a command rather than a button: needed roughly once a season, when the quest pool changes and ids stop resolving.
-    sampRegisterChatCommand('bpload', function()
-        chat('Качаю каталог заданий...')
-        downloadCatalog()
-    end)
-
     sampRegisterChatCommand('bpupdate', checkForUpdate)
+
 
     while true do
         wait(0)
-        if reloadPending then
-            reloadPending = false
-            thisScript():reload()
-            return
-        end
 
         -- A press already spent on a binding stays swallowed until the key is physically released, otherwise it fires the hotkey it just became.
         if bindHeld and not isKeyDown(bindHeld) then bindHeld = nil end
