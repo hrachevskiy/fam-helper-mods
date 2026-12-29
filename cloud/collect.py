@@ -158,6 +158,6 @@ job('map', 1800, estate([MAIN]))
 job('don', 3600, donate)
 # остальные серверы редко; если главная карта не открылась, их не трогаем
 if not state['map'].get('err'):
-    job('maps', 21600, estate([i for i in range(1, 34) if i != MAIN]))
+    job('maps', 1800, estate(sorted((i for i in range(1, 34) if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:3]))
 state['at'] = NOW
 save('status.json', json.dumps(state, ensure_ascii=False, indent=1))
