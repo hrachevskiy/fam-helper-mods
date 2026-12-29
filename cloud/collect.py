@@ -106,10 +106,99 @@ def shops():
     rows = list(today.values()) + [e for no, e in old.items() if no not in today]
     if not rows:
         raise RuntimeError('лавок нет ни на сайте, ни в запасе')
+    prev = {e['lavka_number']: e for e in load('shops.json', []) if e.get('lavka_number') and (e.get('ostime') or 0) >= start}
+    try:
+        sold = sales(prev, today)
+    except Exception as e:  # счёт продаж не должен мешать самим лавкам
+        sold = f'ошибка: {e}'
+        print('sales:', e)
     save('shops.json', rows)
     if today:
         history(today.values())
-    return f'лавок {len(today)}, вчерашних {len(rows) - len(today)}, с сайта {len(new)}'
+    return f'лавок {len(today)}, вчерашних {len(rows) - len(today)}, с сайта {len(new)}, продаж {sold}'
+
+
+def goods(e):
+    """Товары на продажу: предмет -> {цена: штук}. Вещи с заточкой не считаем: у них своя цена."""
+    out = {}
+    ids, pr, cn, en = (e.get(k + '_sell') or [] for k in ('item_id', 'price', 'count', 'enchant'))
+    for k, (item, price) in enumerate(zip(ids, pr)):
+        lvl = k < len(en) and isinstance(en[k], dict) and en[k].get('lvl')
+        n = cn[k] if k < len(cn) and isinstance(cn[k], (int, float)) else 1
+        if item and price and price > 0 and not lvl:
+            d = out.setdefault(str(item), {})
+            d[price] = d.get(price, 0) + max(1, int(n))
+    return out
+
+
+def sales(prev, cur):
+    """Что похоже на продажу: лавка та же, а товара в ней стало меньше.
+
+    sales.json: предмет -> [время, цена, штук, сколько часов лежал]. Кто продал и кто купил, не знаем и не пишем.
+    """
+    track, base = load('track.json', {}), load('sales.json', {})
+    items, found, fresh = base.get('items', {}), 0, {}
+    for no, e in cur.items():
+        now, key, old = goods(e), str(no), prev.get(no)
+        seen = track.get(key, {})
+        if old and old['ostime'] < e['ostime']:
+            was = goods(old)
+            same = sum(1 for i in was if i in now)
+            # осталось меньше половины товаров: лавку закрыли или на её место встал другой
+            if was and same * 2 >= len(was):
+                for i, prices in was.items():
+                    have = now.get(i, {})
+                    gone = sum(prices.values()) - sum(have.values())
+                    if gone <= 0:
+                        continue  # поменяли цену или добавили ещё
+                    for p in sorted(prices):
+                        n = min(gone, prices[p] - have.get(p, 0))
+                        if n > 0:
+                            first = seen.get(f'{i}:{p}', old['ostime'])
+                            items.setdefault(i, []).append([e['ostime'], p, n, round(max(0, e['ostime'] - first) / 3600, 1)])
+                            gone, found = gone - n, found + 1
+                        if gone <= 0:
+                            break
+            else:
+                seen = {}
+        elif not old:
+            seen = {}
+        fresh[key] = {f'{i}:{p}': seen.get(f'{i}:{p}', e['ostime']) for i, d in now.items() for p in d}
+    edge = NOW - 30 * 86400
+    items = {i: [x for x in l if x[0] >= edge][-80:] for i, l in items.items()}
+    save('track.json', fresh)
+    save('sales.json', {'from': base.get('from', NOW), 'at': NOW, 'items': {i: l for i, l in items.items() if l}})
+    return found
+
+
+def moves(server, old, new):
+    """Что изменилось на карте: дом ушёл на аукцион, освободился или сменил владельца. Ники не пишем."""
+    was = {(x.get('kind'), x.get('id')): x for x in old}
+    out = []
+    for x in new:
+        o = was.get((x.get('kind'), x.get('id')))
+        if not o:
+            continue
+        a, b = (o.get('status'), bool(o.get('owner'))), (x.get('status'), bool(x.get('owner')))
+        if a[0] != b[0]:
+            what = 'auction' if b[0] == 'auction' else 'free' if b[0] == 'free' else 'bought'
+        elif a[1] != b[1]:
+            what = 'owner' if b[1] else 'free'
+        elif o.get('owner') != x.get('owner') and b[0] != 'auction':
+            what = 'owner'
+        else:
+            continue
+        ev = {'t': NOW, 's': server, 'k': 'h' if x.get('kind') == 'house' else 'b', 'id': x.get('id'), 'w': what, 'x': x.get('x'), 'y': x.get('y')}
+        if x.get('kind') != 'house' and x.get('name'):
+            ev['n'] = x['name']
+        for k, v in (('p', 'price'), ('e', 'endsAt')):
+            if what == 'auction' and x.get(v):
+                ev[k] = x[v]
+            elif what == 'bought' and o.get(v):
+                ev[k] = o[v]
+        out.append(ev)
+    # разом поменялась вся карта: это сбой сайта, а не новости
+    return out if len(out) <= max(40, len(new) // 8) else []
 
 
 def history(rows):
@@ -131,15 +220,21 @@ def history(rows):
 
 def estate(ids):
     def run():
-        n = 0
+        n = got = 0
         for i in ids:
             body = get(f'{WIKI}map?server={i}')
             if len(json.loads(body).get('items') or []) < 10:
                 raise RuntimeError(f'пустая карта {i}')
+            old, new = load(f'map_{i}.json', {}).get('items') or [], json.loads(body)['items']
+            ev = moves(i, old, new)
+            if ev or not os.path.exists(f'{OUT}/estate.json'):
+                log = [e for e in load('estate.json', []) if e['t'] >= NOW - 14 * 86400]
+                save('estate.json', (log + ev)[-3000:])
+            got += len(ev)
             save(f'map_{i}.json', body)
             n += 1
             time.sleep(GAP)
-        return f'карт {n}'
+        return f'карт {n}, событий {got}'
     return run
 
 
