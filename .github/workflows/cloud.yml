@@ -23,7 +23,7 @@ jobs:
             git fetch --depth 1 origin data
             mkdir data && git archive FETCH_HEAD | tar -x -C data
           fi
-      - name: Collect
+      - env: {MCR_HEADERS: '${{ secrets.MCR_HEADERS }}'}
         run: python3 cloud/collect.py data
       - name: Save to data branch
         run: |
