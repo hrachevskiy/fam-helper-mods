@@ -13,8 +13,9 @@ WIKI = os.getenv('WIKI_URL', 'https://wiki.arz-mcr.ru/api/')
 SRV = os.getenv('SRV_URL', 'https://api.arizona-five.com/launcher/servers')
 UA = 'PrideFamHelper-Cloud (+https://github.com/hrachevskiy/fam-helper-mods)'
 MAIN = 32
+FULL = 60  # столько сегодняшних лавок хватает, чтобы убрать вчерашние
 GAP = float(os.getenv('GAP', '2'))
-NOW = int(time.time())
+NOW = int(os.getenv('NOW') or time.time())
 KEEP = ('lavka_number', 'ostime', 'items_sell', 'price_sell', 'count_sell', 'item_id_sell', 'enchant_sell',
         'items_buy', 'price_buy', 'count_buy', 'item_id_buy', 'enchant_buy')
 
@@ -87,20 +88,28 @@ def shops():
     if not tok:
         raise RuntimeError('сайт не дал пропуск')
     new = json.loads(get(f'{LAV}?serverId={MAIN}', {'x-lavka-access-token': tok}))
-    if not isinstance(new, list) or not new:
-        raise RuntimeError('пустой список лавок')
-    # рестарт сервера в 05:00 по Москве: лавки прошлого дня не нужны
+    if not isinstance(new, list):
+        raise RuntimeError('вместо лавок пришло другое')
+    # В 05:00 по Москве рестарт: места лавок освобождаются. Вчерашние держим, пока не наберётся FULL сегодняшних,
+    # чтобы база никогда не была пустой. По времени ostime хелпер видит, какая лавка вчерашняя.
     start = (NOW - 7200) // 86400 * 86400 + 7200
-    best = {}
+    today, old = {}, {}
     for e in load('shops.json', []) + new:
-        if str(e.get('serverId')) != str(MAIN) or not e.get('lavka_number') or (e.get('ostime') or 0) < start:
+        t, no = e.get('ostime') or 0, e.get('lavka_number')
+        if str(e.get('serverId')) != str(MAIN) or not no or t < start - 14 * 86400:
             continue
-        no = e['lavka_number']
-        if no not in best or best[no]['ostime'] <= e['ostime']:
-            best[no] = {'serverId': str(MAIN), **{k: e[k] for k in KEEP if k in e}}
-    save('shops.json', list(best.values()))
-    history(best.values())
-    return f'лавок {len(best)}, с сайта {len(new)}'
+        d = today if t >= start else old
+        if no not in d or d[no]['ostime'] <= t:
+            d[no] = {'serverId': str(MAIN), **{k: e[k] for k in KEEP if k in e}}
+    if len(today) >= FULL:
+        old = {}
+    rows = list(today.values()) + [e for no, e in old.items() if no not in today]
+    if not rows:
+        raise RuntimeError('лавок нет ни на сайте, ни в запасе')
+    save('shops.json', rows)
+    if today:
+        history(today.values())
+    return f'лавок {len(today)}, вчерашних {len(rows) - len(today)}, с сайта {len(new)}'
 
 
 def history(rows):
