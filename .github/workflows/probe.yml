@@ -1,0 +1,29 @@
+name: Probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          P: ${{ secrets.MCR_PROBE }}
+        run: |
+          python3 - <<'E'
+          import json, os, time, urllib.request as u, urllib.error
+          B = {'User-Agent': 'PrideFamHelper-Cloud (+https://github.com/hrachevskiy/fam-helper-mods)', 'Accept': 'application/json'}
+          for i, h in enumerate(json.loads(os.environ['P'])):
+              h = {k: v.replace('{S}', 'https://online.arz-mcr.ru') for k, v in h.items()}
+              try:
+                  b = u.urlopen(u.Request('https://online.arz-mcr.ru/api/lavkas/token', headers={**B, **h}), timeout=30).read()
+                  print(i, 'OK' if b'token' in b else 'no token')
+              except urllib.error.HTTPError as e:
+                  print(i, e.code, e.read(80))
+              except Exception as e:
+                  print(i, type(e).__name__)
+              time.sleep(3)
+          E
