@@ -58,7 +58,7 @@ state = load('status.json', {})
 
 
 def job(name, every, fn):
-    """Запустить задачу не чаще раза в every секунд; после отказа ждать полчаса, потом дольше."""
+    """Запустить задачу не чаще раза в every секунд; после отказа ждать полчаса."""
     s = state.setdefault(name, {})
     if NOW < s.get('next', 0):
         return
@@ -68,7 +68,7 @@ def job(name, every, fn):
         print(f'{name}: ok, {s["info"]}')
     except Exception as e:
         s['fails'] = s.get('fails', 0) + 1
-        wait = min(21600, 1800 * 2 ** (s['fails'] - 1)) if isinstance(e, Refused) else min(3600, 300 * s['fails'])
+        wait = 1800 if isinstance(e, Refused) else min(3600, 300 * s['fails'])
         s.update(err=str(e)[:300], errAt=NOW, next=NOW + wait - 60)
         print(f'{name}: {e}')
 
