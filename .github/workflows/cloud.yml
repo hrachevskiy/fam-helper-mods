@@ -8,6 +8,7 @@ on:
     paths: ['cloud/**', '.github/workflows/cloud.yml']
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: cloud
   cancel-in-progress: false
@@ -34,3 +35,20 @@ jobs:
           git add -A
           git commit -q -m "data $(date -u +'%d.%m %H:%M') UTC"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+  # Расписание GitHub часто молчит, поэтому запуск сам вызывает следующий.
+  # У окружения pause стоит таймер 15 минут: во время паузы сервер не занят.
+  next:
+    needs: collect
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pause
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3 4 5; do
+            gh workflow run cloud.yml --repo "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 30
+          done
+          exit 1
