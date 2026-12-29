@@ -1,0 +1,36 @@
+name: Облако данных
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['cloud/**', '.github/workflows/cloud.yml']
+permissions:
+  contents: write
+concurrency:
+  group: cloud
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load previous data
+        run: |
+          if git ls-remote --exit-code origin refs/heads/data >/dev/null; then
+            git fetch --depth 1 origin data
+            mkdir data && git archive FETCH_HEAD | tar -x -C data
+          fi
+      - name: Collect
+        run: python3 cloud/collect.py data
+      - name: Save to data branch
+        run: |
+          cd data
+          git init -q -b data
+          git config user.name 'fam-helper-cloud'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -q -m "data $(date -u +'%d.%m %H:%M') UTC"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
