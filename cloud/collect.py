@@ -19,10 +19,9 @@ KEEP = ('lavka_number', 'ostime', 'items_sell', 'price_sell', 'count_sell', 'ite
         'items_buy', 'price_buy', 'count_buy', 'item_id_buy', 'enchant_buy')
 
 os.makedirs(OUT + '/hist', exist_ok=True)
-jar = http.cookiejar.CookieJar()
-opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-opened = set()
-VER = 2  # поднять, чтобы после правки сборщик не ждал старую паузу
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+VER = 3  # поднять, чтобы после правки сборщик не ждал старую паузу
+EXTRA = json.loads(os.getenv('MCR_HEADERS') or '{}')  # заголовки для сайта MCR лежат в секретах
 
 
 class Refused(Exception):
@@ -45,7 +44,9 @@ def save(name, obj):
 
 
 def get(url, headers=None):
-    req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'application/json', **(headers or {})})
+    site = '/'.join(url.split('/')[:3])
+    extra = {} if url == SRV else {k: v.replace('{S}', site) for k, v in EXTRA.items()}
+    req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'application/json', **extra, **(headers or {})})
     try:
         with opener.open(req, timeout=60) as r:
             return r.read().decode('utf-8')
@@ -55,16 +56,6 @@ def get(url, headers=None):
         if e.code in (401, 403, 429):
             raise Refused(why)
         raise RuntimeError(why)
-
-
-def session(url):
-    """API отвечает только внутри сессии сайта (так сказал автор): один раз за запуск открываем главную."""
-    root = '/'.join(url.split('/')[:3]) + '/'
-    if root not in opened:
-        get(root, {'Accept': 'text/html'})
-        opened.add(root)
-        print(f'сессия {root}: cookie {sorted(c.name for c in jar) or "нет"}')
-        time.sleep(1)
 
 
 state = load('status.json', {})
@@ -87,12 +78,11 @@ def job(name, every, fn):
     except Exception as e:
         s['fails'] = s.get('fails', 0) + 1
         wait = 1800 if isinstance(e, Refused) else min(3600, 300 * s['fails'])
-        s.update(err=f'{e} | cookie: {sorted(c.name for c in jar)}'[:400], errAt=NOW, next=NOW + wait - 60)
+        s.update(err=str(e)[:300], errAt=NOW, next=NOW + wait - 60)
         print(f'{name}: {e}')
 
 
 def shops():
-    session(LAV)
     tok = json.loads(get(LAV + '/token')).get('token')
     if not tok:
         raise RuntimeError('сайт не дал пропуск')
@@ -132,7 +122,6 @@ def history(rows):
 
 def estate(ids):
     def run():
-        session(WIKI)
         n = 0
         for i in ids:
             body = get(f'{WIKI}map?server={i}')
@@ -146,7 +135,6 @@ def estate(ids):
 
 
 def donate():
-    session(WIKI)
     body = get(WIKI + 'donate?server=all')
     n = len(json.loads(body).get('items') or [])
     if not n:
