@@ -1,0 +1,14 @@
+name: forum
+on:
+  schedule: [{ cron: '20 3 * * *' }]
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 cloud/forum.py
+      - run: |
+          git config user.name forum-bot && git config user.email forum-bot@users.noreply.github.com
+          git add forum.json && (git diff --cached --quiet || (git commit -m 'Лента форума' && git push))
