@@ -115,6 +115,10 @@ def shops():
     save('shops.json', rows)
     if today:
         history(today.values())
+        try:
+            market(today.values())
+        except Exception as e:
+            print('base:', e)
     return f'лавок {len(today)}, вчерашних {len(rows) - len(today)}, с сайта {len(new)}, продаж {sold}'
 
 
@@ -216,6 +220,35 @@ def history(rows):
     h = load(name, {})
     h[f'{day:%d}'] = {k: [min(s, default=0), int(statistics.median(s)) if s else 0, max(b, default=0), int(statistics.median(b)) if b else 0] for k, (s, b) in p.items()}
     save(name, h)
+
+
+def market(rows):
+    """База цен по лавкам. base.json: предмет -> [продажа, скупка или 0, когда видели].
+
+    Продажа - цена, которую держат хотя бы три лавки (разброс до 15%). Скупка - если её держат две.
+    Одна лавка даёт один голос. Предмет пропал из лавок - прошлая цена остаётся на 60 дней.
+    """
+    votes = {}
+    for e in rows:
+        for i, side in enumerate(('sell', 'buy')):
+            ids, pr, en = e.get('item_id_' + side) or [], e.get('price_' + side) or [], e.get('enchant_' + side) or []
+            for k, (item, price) in enumerate(zip(ids, pr)):
+                lvl = k < len(en) and isinstance(en[k], dict) and en[k].get('lvl')
+                if item and price and price > 0 and not lvl:
+                    d = votes.setdefault(str(item), ({}, {}, [0]))
+                    no, best = e.get('lavka_number'), min if i == 0 else max
+                    d[i][no] = best(d[i][no], price) if no in d[i] else price
+                    d[2][0] = max(d[2][0], e.get('ostime') or 0)
+    base = {k: v for k, v in load('base.json', {}).items() if v[2] >= NOW - 60 * 86400}
+    for item, (sell, buy, at) in votes.items():
+        s = sorted(sell.values())
+        p = next((s[i + 1] for i in range(len(s) - 2) if s[i + 2] <= s[i] * 1.15), None)
+        if not p:
+            continue
+        b = sorted(buy.values(), reverse=True)
+        q = next((b[i] for i in range(len(b) - 1) if p * 0.5 <= b[i] <= p and b[i + 1] >= b[i] / 1.15), 0)
+        base[item] = [int(p), int(q), int(at[0])]
+    save('base.json', base)
 
 
 def estate(ids):
