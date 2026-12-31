@@ -17,6 +17,7 @@ ALL = range(1, 34)
 # чьи лавки собираем: «all», «1,3,32» или пусто (только MAIN; в cloud.yml по умолчанию стоит all). Меняется в настройках репозитория: Variables, SHOP_SERVERS
 _s = (os.getenv('SHOP_SERVERS') or str(MAIN)).replace(' ', '')
 SHOPS = [MAIN] + [i for i in (ALL if _s == 'all' else [int(x) for x in _s.split(',') if x.isdigit()]) if i != MAIN and i in ALL]
+PER = 11  # других серверов за один запуск: у сайта есть норма запросов, и мы держимся ниже неё
 FULL = 60  # столько сегодняшних лавок хватает, чтобы убрать вчерашние
 GAP = float(os.getenv('GAP', '2'))
 NOW = int(os.getenv('NOW') or time.time())
@@ -63,7 +64,7 @@ def get(url, headers=None):
             return r.read().decode('utf-8')
     except urllib.error.HTTPError as e:
         body = e.read(500).decode('utf-8', 'replace')
-        why = f'HTTP {e.code}, {e.headers.get("Server", "?")}, cf-mitigated={e.headers.get("cf-mitigated", "-")}: {" ".join(body.split())[:200]}'
+        why = f'HTTP {e.code}, {e.headers.get("Server", "?")}, retry-after={e.headers.get("Retry-After", "-")}, cf-mitigated={e.headers.get("cf-mitigated", "-")}: {" ".join(body.split())[:200]}'
         if e.code in (401, 403, 429):
             raise Refused(why)
         raise RuntimeError(why)
@@ -314,8 +315,8 @@ def servers():
 
 job('srv', 300, servers)
 job('shops', 300, shops(MAIN))
-# остальные серверы по одному, с паузой; первый же отказ сайта останавливает весь обход до следующего раза
-for i in SHOPS[1:]:
+# остальные серверы по кругу, самые давние вперёд; первый же отказ сайта останавливает обход до следующего раза
+for i in sorted(SHOPS[1:], key=lambda i: (state.get(f'shops{i}') or {}).get('ok', 0))[:PER]:
     if any((state.get(k) or {}).get('err') and NOW < (state.get(k) or {}).get('next', 0) for k in ('shops', 'stop')):
         break
     before = (state.get(f'shops{i}') or {}).get('errAt')
