@@ -20,21 +20,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Load previous data
         run: |
-          if git ls-remote --exit-code origin refs/heads/data >/dev/null; then
-            git fetch --depth 1 origin data
-            mkdir data && git archive FETCH_HEAD | tar -x -C data
-          fi
-      - env: {MCR_HEADERS: '${{ secrets.MCR_HEADERS }}'}
+          U="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git clone -q --depth 1 -b data "$U" data || { rm -rf data; git init -q data; git -C data remote add origin "$U"; }
+      # SHOP_SERVERS: чьи лавки собирать. Пусто - только 32, «all» - все. Settings - Secrets and variables - Actions - Variables
+      - env: {MCR_HEADERS: '${{ secrets.MCR_HEADERS }}', SHOP_SERVERS: '${{ vars.SHOP_SERVERS }}'}
         run: python3 cloud/collect.py data
+      # один коммит без истории; файлы, которые не изменились, заново не отправляются
       - name: Save to data branch
         run: |
           cd data
-          git init -q -b data
           git config user.name 'fam-helper-cloud'
           git config user.email 'actions@users.noreply.github.com'
+          git checkout -q --orphan fresh
           git add -A
           git commit -q -m "data $(date -u +'%d.%m %H:%M') UTC"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          git push -q -f origin fresh:data
   # Расписание GitHub часто молчит, поэтому запуск сам вызывает следующий.
   # У окружения pause стоит таймер 15 минут: во время паузы сервер не занят.
   next:

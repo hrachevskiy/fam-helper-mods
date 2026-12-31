@@ -13,6 +13,10 @@ WIKI = os.getenv('WIKI_URL', 'https://wiki.arz-mcr.ru/api/')
 SRV = os.getenv('SRV_URL', 'https://api.arizona-five.com/launcher/servers')
 UA = 'PrideFamHelper-Cloud (+https://github.com/hrachevskiy/fam-helper-mods)'
 MAIN = 32
+ALL = range(1, 34)
+# чьи лавки собираем: «all», «1,3,32» или пусто (только MAIN). Меняется в настройках репозитория: Variables, SHOP_SERVERS
+_s = (os.getenv('SHOP_SERVERS') or str(MAIN)).replace(' ', '')
+SHOPS = [MAIN] + [i for i in (ALL if _s == 'all' else [int(x) for x in _s.split(',') if x.isdigit()]) if i != MAIN and i in ALL]
 FULL = 60  # столько сегодняшних лавок хватает, чтобы убрать вчерашние
 GAP = float(os.getenv('GAP', '2'))
 NOW = int(os.getenv('NOW') or time.time())
@@ -29,6 +33,11 @@ class Refused(Exception):
     pass
 
 
+def own(server, name):
+    """У MAIN файлы лежат в корне, как раньше, у остальных в своей папке: s3/shops.json."""
+    return name if server == MAIN else f's{server}/{name}'
+
+
 def load(name, default):
     try:
         with open(f'{OUT}/{name}', encoding='utf-8') as f:
@@ -39,6 +48,7 @@ def load(name, default):
 
 def save(name, obj):
     tmp = f'{OUT}/{name}.tmp'
+    os.makedirs(os.path.dirname(tmp), exist_ok=True)
     with open(tmp, 'w', encoding='utf-8') as f:
         f.write(obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False, separators=(',', ':')))
     os.replace(tmp, f'{OUT}/{name}')
@@ -74,52 +84,65 @@ def job(name, every, fn):
         return
     try:
         s['info'] = fn()
-        s.update(ok=NOW, err=None, fails=0, next=NOW + every - 60)
+        s.update(ok=NOW, err=None, fails=0, refused=False, next=NOW + every - 60)
         print(f'{name}: ok, {s["info"]}')
     except Exception as e:
         s['fails'] = s.get('fails', 0) + 1
         wait = 1800 if isinstance(e, Refused) else min(3600, 300 * s['fails'])
-        s.update(err=str(e)[:300], errAt=NOW, next=NOW + wait - 60)
+        s.update(err=str(e)[:300], errAt=NOW, refused=isinstance(e, Refused), next=NOW + wait - 60)
         print(f'{name}: {e}')
 
 
-def shops():
-    tok = json.loads(get(LAV + '/token')).get('token')
-    if not tok:
-        raise RuntimeError('сайт не дал пропуск')
-    new = json.loads(get(f'{LAV}?serverId={MAIN}', {'x-lavka-access-token': tok}))
-    if not isinstance(new, list):
-        raise RuntimeError('вместо лавок пришло другое')
-    # В 05:00 по Москве рестарт: места лавок освобождаются. Вчерашние держим, пока не наберётся FULL сегодняшних,
-    # чтобы база никогда не была пустой. По времени ostime хелпер видит, какая лавка вчерашняя.
-    start = (NOW - 7200) // 86400 * 86400 + 7200
-    today, old = {}, {}
-    for e in load('shops.json', []) + new:
-        t, no = e.get('ostime') or 0, e.get('lavka_number')
-        if str(e.get('serverId')) != str(MAIN) or not no or t < start - 14 * 86400:
-            continue
-        d = today if t >= start else old
-        if no not in d or d[no]['ostime'] <= t:
-            d[no] = {'serverId': str(MAIN), **{k: e[k] for k in KEEP if k in e}}
-    if len(today) >= FULL:
-        old = {}
-    rows = list(today.values()) + [e for no, e in old.items() if no not in today]
-    if not rows:
-        raise RuntimeError('лавок нет ни на сайте, ни в запасе')
-    prev = {e['lavka_number']: e for e in load('shops.json', []) if e.get('lavka_number') and (e.get('ostime') or 0) >= start}
-    try:
-        sold = sales(prev, today)
-    except Exception as e:  # счёт продаж не должен мешать самим лавкам
-        sold = f'ошибка: {e}'
-        print('sales:', e)
-    save('shops.json', rows)
-    if today:
-        history(today.values())
+_tok = {}
+
+
+def token():
+    """Пропуск один на весь запуск: просим его у сайта один раз, а не для каждого сервера."""
+    if not _tok:
+        t = json.loads(get(LAV + '/token')).get('token')
+        if not t:
+            raise RuntimeError('сайт не дал пропуск')
+        _tok['t'] = t
+    return _tok['t']
+
+
+def shops(server):
+    def run():
+        new = json.loads(get(f'{LAV}?serverId={server}', {'x-lavka-access-token': token()}))
+        if not isinstance(new, list):
+            raise RuntimeError('вместо лавок пришло другое')
+        # В 05:00 по Москве рестарт: места лавок освобождаются. Вчерашние держим, пока не наберётся FULL сегодняшних,
+        # чтобы база никогда не была пустой. По времени ostime хелпер видит, какая лавка вчерашняя.
+        start = (NOW - 7200) // 86400 * 86400 + 7200
+        today, old = {}, {}
+        saved = load(own(server, 'shops.json'), [])
+        for e in saved + new:
+            t, no = e.get('ostime') or 0, e.get('lavka_number')
+            if str(e.get('serverId')) != str(server) or not no or t < start - 14 * 86400:
+                continue
+            d = today if t >= start else old
+            if no not in d or d[no]['ostime'] <= t:
+                d[no] = {'serverId': str(server), **{k: e[k] for k in KEEP if k in e}}
+        if len(today) >= FULL:
+            old = {}
+        rows = list(today.values()) + [e for no, e in old.items() if no not in today]
+        if not rows:
+            raise RuntimeError('лавок нет ни на сайте, ни в запасе')
+        prev = {e['lavka_number']: e for e in saved if e.get('lavka_number') and (e.get('ostime') or 0) >= start}
         try:
-            market(today.values())
-        except Exception as e:
-            print('base:', e)
-    return f'лавок {len(today)}, вчерашних {len(rows) - len(today)}, с сайта {len(new)}, продаж {sold}'
+            sold = sales(server, prev, today)
+        except Exception as e:  # счёт продаж не должен мешать самим лавкам
+            sold = f'ошибка: {e}'
+            print('sales:', e)
+        save(own(server, 'shops.json'), rows)
+        if today:
+            history(server, today.values())
+            try:
+                market(server, today.values())
+            except Exception as e:
+                print('base:', e)
+        return f'лавок {len(today)}, вчерашних {len(rows) - len(today)}, с сайта {len(new)}, продаж {sold}'
+    return run
 
 
 def goods(e):
@@ -135,12 +158,12 @@ def goods(e):
     return out
 
 
-def sales(prev, cur):
+def sales(server, prev, cur):
     """Что похоже на продажу: лавка та же, а товара в ней стало меньше.
 
     sales.json: предмет -> [время, цена, штук, сколько часов лежал]. Кто продал и кто купил, не знаем и не пишем.
     """
-    track, base = load('track.json', {}), load('sales.json', {})
+    track, base = load(own(server, 'track.json'), {}), load(own(server, 'sales.json'), {})
     items, found, fresh = base.get('items', {}), 0, {}
     for no, e in cur.items():
         now, key, old = goods(e), str(no), prev.get(no)
@@ -170,8 +193,8 @@ def sales(prev, cur):
         fresh[key] = {f'{i}:{p}': seen.get(f'{i}:{p}', e['ostime']) for i, d in now.items() for p in d}
     edge = NOW - 30 * 86400
     items = {i: [x for x in l if x[0] >= edge][-80:] for i, l in items.items()}
-    save('track.json', fresh)
-    save('sales.json', {'from': base.get('from', NOW), 'at': NOW, 'items': {i: l for i, l in items.items() if l}})
+    save(own(server, 'track.json'), fresh)
+    save(own(server, 'sales.json'), {'from': base.get('from', NOW), 'at': NOW, 'items': {i: l for i, l in items.items() if l}})
     return found
 
 
@@ -205,7 +228,7 @@ def moves(server, old, new):
     return out if len(out) <= max(40, len(new) // 8) else []
 
 
-def history(rows):
+def history(server, rows):
     """История цен по дням: предмет -> [мин. продажа, медиана продажи, макс. скупка, медиана скупки]."""
     day = datetime.fromtimestamp(NOW + 10800, timezone.utc)
     p = {}
@@ -216,13 +239,13 @@ def history(rows):
                 lvl = k < len(en) and isinstance(en[k], dict) and en[k].get('lvl')
                 if item and price and price > 0 and not lvl:
                     p.setdefault(str(item), ([], []))[i].append(price)
-    name = f'hist/{day:%Y-%m}.json'
+    name = own(server, f'hist/{day:%Y-%m}.json')
     h = load(name, {})
     h[f'{day:%d}'] = {k: [min(s, default=0), int(statistics.median(s)) if s else 0, max(b, default=0), int(statistics.median(b)) if b else 0] for k, (s, b) in p.items()}
     save(name, h)
 
 
-def market(rows):
+def market(server, rows):
     """База цен по лавкам. base.json: предмет -> [продажа, скупка или 0, когда видели].
 
     Продажа - цена, которую держат хотя бы три лавки (разброс до 15%). Скупка - если её держат две.
@@ -239,7 +262,7 @@ def market(rows):
                     no, best = e.get('lavka_number'), min if i == 0 else max
                     d[i][no] = best(d[i][no], price) if no in d[i] else price
                     d[2][0] = max(d[2][0], e.get('ostime') or 0)
-    base = {k: v for k, v in load('base.json', {}).items() if v[2] >= NOW - 60 * 86400}
+    base = {k: v for k, v in load(own(server, 'base.json'), {}).items() if v[2] >= NOW - 60 * 86400}
     for item, (sell, buy, at) in votes.items():
         s = sorted(sell.values())
         p = next((s[i + 1] for i in range(len(s) - 2) if s[i + 2] <= s[i] * 1.15), None)
@@ -248,7 +271,7 @@ def market(rows):
         b = sorted(buy.values(), reverse=True)
         q = next((b[i] for i in range(len(b) - 1) if p * 0.5 <= b[i] <= p and b[i + 1] >= b[i] / 1.15), 0)
         base[item] = [int(p), int(q), int(at[0])]
-    save('base.json', base)
+    save(own(server, 'base.json'), base)
 
 
 def estate(ids):
@@ -290,11 +313,23 @@ def servers():
 
 
 job('srv', 300, servers)
-job('shops', 300, shops)
+job('shops', 300, shops(MAIN))
+# остальные серверы по одному, с паузой; первый же отказ сайта останавливает весь обход до следующего раза
+for i in SHOPS[1:]:
+    if any((state.get(k) or {}).get('err') and NOW < (state.get(k) or {}).get('next', 0) for k in ('shops', 'stop')):
+        break
+    before = (state.get(f'shops{i}') or {}).get('errAt')
+    job(f'shops{i}', 300, shops(i))
+    v = state[f'shops{i}']
+    if v.get('refused') and v.get('errAt') == NOW and before != NOW:
+        state['stop'] = {'err': v['err'], 'next': NOW + 1740}
+        break
+    time.sleep(GAP)
 job('map', 1800, estate([MAIN]))
 job('don', 3600, donate)
-# остальные серверы редко; если главная карта не открылась, их не трогаем
+# остальные карты по кругу, самые старые вперёд; если главная карта не открылась, их не трогаем
 if not state['map'].get('err'):
-    job('maps', 1800, estate(sorted((i for i in range(1, 34) if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:3]))
+    many = len(SHOPS) > 1  # собираем для всех серверов: круг занимает 45 минут, а не 5 часов
+    job('maps', 900 if many else 1800, estate(sorted((i for i in ALL if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:11 if many else 3]))
 state['at'] = NOW
 save('status.json', json.dumps(state, ensure_ascii=False, indent=1))
