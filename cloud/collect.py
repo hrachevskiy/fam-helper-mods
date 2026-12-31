@@ -334,26 +334,27 @@ if not state['map'].get('err'):
     job('maps', 900 if many else 1800, estate(sorted((i for i in ALL if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:11 if many else 3]))
 
 
-VC_IDS = [int(x) for x in os.getenv('VC_IDS', '200,0,34,101,100,1000').split(',')]
+VC_IDS = [int(x) for x in os.getenv('VC_IDS', '200,0,34,101,100,1000,201,99,35').split(',')]
 
 
 def vice():
-    """Vice City общий для всех. Под каким номером он у сайта, узнаём один раз: по одной попытке за запуск."""
+    """Vice City общий для всех. Под каким номером он у сайта, узнаём один раз: по три попытки за запуск."""
     v = state.setdefault('vcid', {})
-    i = v.get('id')
     tried = v.setdefault('tried', [])
-    if i is None:
-        left = [x for x in VC_IDS if x not in tried]
-        if not left:
-            tried.clear()
-            return 'номер не нашёлся'
-        i = left[0]
-    new = json.loads(get(f'{LAV}?serverId={i}', {'x-lavka-access-token': token()}))
-    if v.get('id') is None:
+    left = [v['id']] if v.get('id') is not None else [x for x in VC_IDS if x not in tried][:3]
+    new, i, seen = [], None, []
+    for i in left:
+        new = json.loads(get(f'{LAV}?serverId={i}', {'x-lavka-access-token': token()}))
+        ids = sorted({str(e.get('serverId')) for e in new}) if isinstance(new, list) else ['не список']
+        if v.get('id') is not None or new and isinstance(new, list) and not any(x in map(str, ALL) for x in ids):
+            v['id'] = i
+            break
         tried.append(i)
-        if not isinstance(new, list) or not new or any(str(e.get('serverId')) in map(str, ALL) for e in new[:5]):
-            return f'{i}: не он'
-        v['id'] = i
+        seen.append(f'{i}: лавок {len(new) if isinstance(new, list) else 0}, чьи {",".join(ids[:3]) or "-"}')
+        time.sleep(GAP)
+    else:
+        v['seen'] = (v.get('seen') or []) + seen
+        return 'номер пока не нашёлся; ' + '; '.join(seen)
     start = (NOW - 7200) // 86400 * 86400 + 7200
     rows = {}
     for e in load('vc/shops.json', []) + new:
