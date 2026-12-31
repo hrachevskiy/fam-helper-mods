@@ -107,9 +107,9 @@ def token():
     return _tok['t']
 
 
-def shops(server):
+def shops(server, ready=None):
     def run():
-        new = json.loads(get(f'{LAV}?serverId={server}', {'x-lavka-access-token': token()}))
+        new = ready if ready is not None else json.loads(get(f'{LAV}?serverId={server}', {'x-lavka-access-token': token()}))
         if not isinstance(new, list):
             raise RuntimeError('вместо лавок пришло другое')
         # В 05:00 по Москве рестарт: места лавок освобождаются. Вчерашние держим, пока не наберётся FULL сегодняшних,
@@ -313,31 +313,6 @@ def servers():
     return f'серверов {n}'
 
 
-job('srv', 300, servers)
-job('shops', 300, shops(MAIN))
-# остальные серверы по кругу, самые давние вперёд; первый же отказ сайта останавливает обход до следующего раза
-for i in sorted(SHOPS[1:], key=lambda i: (state.get(f'shops{i}') or {}).get('ok', 0))[:PER]:
-    if any((state.get(k) or {}).get('err') and NOW < (state.get(k) or {}).get('next', 0) for k in ('shops', 'stop')):
-        break
-    before = (state.get(f'shops{i}') or {}).get('errAt')
-    job(f'shops{i}', 300, shops(i))
-    v = state[f'shops{i}']
-    if v.get('refused') and v.get('errAt') == NOW and before != NOW:
-        state['stop'] = {'err': v['err'], 'next': NOW + 1740}
-        break
-    time.sleep(GAP)
-job('map', 1800, estate([MAIN]))
-job('don', 3600, donate)
-# остальные карты по кругу, самые старые вперёд; если главная карта не открылась, их не трогаем
-if not state['map'].get('err'):
-    many = len(SHOPS) > 1  # собираем для всех серверов: круг занимает 45 минут, а не 5 часов
-    job('maps', 900 if many else 1800, estate(sorted((i for i in ALL if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:11 if many else 3]))
-
-
-VC_IDS = os.getenv('VC_IDS', '0,200,vc,Vice-City,100,34,201,1000,99,35,300').split(',')
-VC_VER = 2
-
-
 def level(rows):
     """Во сколько раз цены этих лавок отличаются от MAIN. В Vice City своя валюта, цены там в десятки раз ниже."""
     def med(l):
@@ -352,42 +327,65 @@ def level(rows):
     return statistics.median(k) if len(k) >= 15 else None
 
 
-def vice():
-    """Vice City общий для всех. Под каким номером он у сайта, узнаём один раз: по три попытки за запуск."""
-    v = state.setdefault('vcid', {})
-    if v.get('ver') != VC_VER:
-        v.clear()
-        v['ver'] = VC_VER
-        if os.path.exists(f'{OUT}/vc/shops.json'):
-            os.remove(f'{OUT}/vc/shops.json')
-    tried = v.setdefault('tried', [])
-    left = [v['id']] if v.get('id') is not None else [x for x in VC_IDS if x not in tried][:3]
-    new, i, seen = [], None, []
-    for i in left:
-        new = json.loads(get(f'{LAV}?serverId={i}', {'x-lavka-access-token': token()}))
-        ids = sorted({str(e.get('serverId')) for e in new}) if isinstance(new, list) else ['не список']
-        lv = level(new) if isinstance(new, list) and new else None
-        if v.get('id') is not None or lv is not None and lv < 0.3:
-            v['id'] = i
-            break
-        tried.append(i)
-        seen.append(f'{i}: лавок {len(new) if isinstance(new, list) else 0}, чьи {",".join(ids[:3]) or "-"}, цены x{lv and round(lv, 3)}')
-        time.sleep(GAP)
-    else:
-        v['seen'] = (v.get('seen') or []) + seen
-        return 'номер пока не нашёлся; ' + '; '.join(seen)
+def vice(by):
+    """Vice City общий для всех, валюта там своя: узнаём его по ценам, они в десятки раз ниже обычных."""
+    seen = {i: level(rows) for i, rows in by.items() if i not in map(str, ALL)}
+    state['ids'] = {i: [len(by[i]), v and round(v, 3)] for i, v in seen.items()}
+    low = [i for i, v in seen.items() if v is not None and v < 0.3]
     start = (NOW - 7200) // 86400 * 86400 + 7200
-    rows = {}
-    for e in load('vc/shops.json', []) + new:
-        t, no = e.get('ostime') or 0, e.get('lavka_number')
-        if no and t >= start - 86400 and (no not in rows or rows[no]['ostime'] <= t):
-            rows[no] = {'serverId': '0', **{k: e[k] for k in KEEP if k in e}}
-    today = [e for e in rows.values() if e['ostime'] >= start]
-    rows = today if len(today) >= FULL // 2 else list(rows.values())
-    if not rows:
-        raise RuntimeError('лавок нет')
-    save('vc/shops.json', rows)
-    return f'лавок {len(rows)}, номер {i}'
+    path = f'{OUT}/vc/shops.json'
+    if not low:
+        if os.path.exists(path):
+            os.remove(path)
+        return 'Vice City в списке нет'
+    i = max(low, key=lambda i: len(by[i]))
+    rows = [{'serverId': '0', **{k: e[k] for k in KEEP if k in e}} for e in by[i] if e.get('lavka_number') and (e.get('ostime') or 0) >= start - 86400]
+    today = [e for e in rows if e['ostime'] >= start]
+    save('vc/shops.json', today if len(today) >= FULL // 2 else rows)
+    return f'Vice City это {i}, лавок {len(rows)}'
+
+
+def everything():
+    """Все серверы одним запросом: сайту легче, чем 33 отдельных, а у нас все лавки одного времени."""
+    new = json.loads(get(LAV, {'x-lavka-access-token': token()}))
+    if not isinstance(new, list):
+        raise RuntimeError('вместо лавок пришло другое')
+    by = {}
+    for e in new:
+        by.setdefault(str(e.get('serverId')), []).append(e)
+    if len(by) < 20:
+        raise RuntimeError(f'серверов только {len(by)}')
+    for i in SHOPS[1:]:
+        if by.get(str(i)):
+            job(f'shops{i}', 300, shops(i, by[str(i)]))
+    return f'лавок {len(new)}, серверов {len(by)}; ' + vice(by)
+
+
+job('srv', 300, servers)
+job('shops', 300, shops(MAIN))
+# остальные серверы по кругу, самые давние вперёд; первый же отказ сайта останавливает обход до следующего раза
+state.pop('vc', None), state.pop('vcid', None)
+if len(SHOPS) > 1:
+    time.sleep(GAP)
+    job('every', 300, everything)
+# общий запрос не вышел: обходим по одному
+if len(SHOPS) > 1 and state['every'].get('err') and not state['every'].get('refused'):
+    for i in sorted(SHOPS[1:], key=lambda i: (state.get(f'shops{i}') or {}).get('ok', 0))[:PER]:
+        if any((state.get(k) or {}).get('err') and NOW < (state.get(k) or {}).get('next', 0) for k in ('shops', 'stop')):
+            break
+        before = (state.get(f'shops{i}') or {}).get('errAt')
+        job(f'shops{i}', 300, shops(i))
+        v = state[f'shops{i}']
+        if v.get('refused') and v.get('errAt') == NOW and before != NOW:
+            state['stop'] = {'err': v['err'], 'next': NOW + 1740}
+            break
+        time.sleep(GAP)
+job('map', 1800, estate([MAIN]))
+job('don', 3600, donate)
+# остальные карты по кругу, самые старые вперёд; если главная карта не открылась, их не трогаем
+if not state['map'].get('err'):
+    many = len(SHOPS) > 1  # собираем для всех серверов: круг занимает 45 минут, а не 5 часов
+    job('maps', 900 if many else 1800, estate(sorted((i for i in ALL if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:11 if many else 3]))
 
 
 def together():
@@ -421,8 +419,6 @@ def together():
     return f'серверов {srv}, лавок {n}, предметов {len(best)}'
 
 
-if not any((state.get(k) or {}).get('err') and NOW < (state.get(k) or {}).get('next', 0) for k in ('shops', 'stop')):
-    job('vc', 600, vice)
 job('all', 300, together)
 state['at'] = NOW
 save('status.json', json.dumps(state, ensure_ascii=False, indent=1))
