@@ -17,7 +17,7 @@ ALL = range(1, 34)
 # чьи лавки собираем: «all», «1,3,32» или пусто (только MAIN; в cloud.yml по умолчанию стоит all). Меняется в настройках репозитория: Variables, SHOP_SERVERS
 _s = (os.getenv('SHOP_SERVERS') or str(MAIN)).replace(' ', '')
 SHOPS = [MAIN] + [i for i in (ALL if _s == 'all' else [int(x) for x in _s.split(',') if x.isdigit()]) if i != MAIN and i in ALL]
-PER = 11  # других серверов за один запуск: у сайта есть норма запросов, и мы держимся ниже неё
+PER = 10  # других серверов за один запуск: у сайта есть норма запросов, и мы держимся ниже неё
 FULL = 60  # столько сегодняшних лавок хватает, чтобы убрать вчерашние
 GAP = float(os.getenv('GAP', '2'))
 NOW = int(os.getenv('NOW') or time.time())
@@ -35,8 +35,8 @@ class Refused(Exception):
 
 
 def own(server, name):
-    """У MAIN файлы лежат в корне, как раньше, у остальных в своей папке: s3/shops.json."""
-    return name if server == MAIN else f's{server}/{name}'
+    """У MAIN файлы лежат в корне, как раньше, у остальных в своей папке: s3/shops.json. Vice City: vc/shops.json."""
+    return name if server == MAIN else f'vc/{name}' if server == 'vc' else f's{server}/{name}'
 
 
 def load(name, default):
@@ -332,5 +332,75 @@ job('don', 3600, donate)
 if not state['map'].get('err'):
     many = len(SHOPS) > 1  # собираем для всех серверов: круг занимает 45 минут, а не 5 часов
     job('maps', 900 if many else 1800, estate(sorted((i for i in ALL if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:11 if many else 3]))
+
+
+VC_IDS = [int(x) for x in os.getenv('VC_IDS', '200,0,34,101,100,1000').split(',')]
+
+
+def vice():
+    """Vice City общий для всех. Под каким номером он у сайта, узнаём один раз: по одной попытке за запуск."""
+    v = state.setdefault('vcid', {})
+    i = v.get('id')
+    tried = v.setdefault('tried', [])
+    if i is None:
+        left = [x for x in VC_IDS if x not in tried]
+        if not left:
+            tried.clear()
+            return 'номер не нашёлся'
+        i = left[0]
+    new = json.loads(get(f'{LAV}?serverId={i}', {'x-lavka-access-token': token()}))
+    if v.get('id') is None:
+        tried.append(i)
+        if not isinstance(new, list) or not new or any(str(e.get('serverId')) in map(str, ALL) for e in new[:5]):
+            return f'{i}: не он'
+        v['id'] = i
+    start = (NOW - 7200) // 86400 * 86400 + 7200
+    rows = {}
+    for e in load('vc/shops.json', []) + new:
+        t, no = e.get('ostime') or 0, e.get('lavka_number')
+        if no and t >= start - 86400 and (no not in rows or rows[no]['ostime'] <= t):
+            rows[no] = {'serverId': '0', **{k: e[k] for k in KEEP if k in e}}
+    today = [e for e in rows.values() if e['ostime'] >= start]
+    rows = today if len(today) >= FULL // 2 else list(rows.values())
+    if not rows:
+        raise RuntimeError('лавок нет')
+    save('vc/shops.json', rows)
+    return f'лавок {len(rows)}, номер {i}'
+
+
+def together():
+    """Все серверы одним файлом: у каждой вещи лучшая цена каждого сервера. Vice City сюда не входит, там другая валюта.
+
+    all.txt: первая строка «время<TAB>серверов<TAB>лавок<TAB>предложений», дальше
+    «предмет<TAB>продажа<TAB>скупка», где список это «цена,сервер,лавка,штук,минут назад» через «;».
+    """
+    start = (NOW - 7200) // 86400 * 86400 + 7200
+    best, srv, n, offers = {}, 0, 0, 0
+    for s in ALL:
+        rows = [e for e in load(own(s, 'shops.json'), []) if (e.get('ostime') or 0) >= start]
+        srv, n = srv + bool(rows), n + len(rows)
+        for e in rows:
+            for i, side in enumerate(('sell', 'buy')):
+                ids, pr, cn, en = (e.get(k + '_' + side) or [] for k in ('item_id', 'price', 'count', 'enchant'))
+                for k, (item, price) in enumerate(zip(ids, pr)):
+                    if not item or not price or price < 1 or k < len(en) and isinstance(en[k], dict) and en[k].get('lvl'):
+                        continue
+                    offers += 1
+                    d = best.setdefault(item, ({}, {}))[i]
+                    if s not in d or (price < d[s][0] if i == 0 else price > d[s][0]):
+                        c = cn[k] if k < len(cn) and isinstance(cn[k], (int, float)) else 0
+                        d[s] = (int(price), s, e['lavka_number'], int(c), max(0, NOW - e['ostime']) // 60)
+    if not best:
+        raise RuntimeError('сегодняшних лавок ещё нет')
+    out = [f'{NOW}\t{srv}\t{n}\t{offers}']
+    for item, sides in sorted(best.items()):
+        out.append(f'{item}\t' + '\t'.join(';'.join(','.join(map(str, x)) for x in sorted(d.values(), reverse=i == 1)) for i, d in enumerate(sides)))
+    save('all.txt', '\n'.join(out) + '\n')
+    return f'серверов {srv}, лавок {n}, предметов {len(best)}'
+
+
+if not any((state.get(k) or {}).get('err') and NOW < (state.get(k) or {}).get('next', 0) for k in ('shops', 'stop')):
+    job('vc', 600, vice)
+job('all', 300, together)
 state['at'] = NOW
 save('status.json', json.dumps(state, ensure_ascii=False, indent=1))
