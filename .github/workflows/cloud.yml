@@ -22,8 +22,8 @@ jobs:
         run: |
           U="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           git clone -q --depth 1 -b data "$U" data || { rm -rf data; git init -q data; git -C data remote add origin "$U"; }
-      # SHOP_SERVERS: чьи лавки собирать. Пусто - только 32, «all» - все. Settings - Secrets and variables - Actions - Variables
-      - env: {MCR_HEADERS: '${{ secrets.MCR_HEADERS }}', SHOP_SERVERS: '${{ vars.SHOP_SERVERS }}'}
+      # SHOP_SERVERS: чьи лавки собирать. По умолчанию все, можно перечислить: «1,3,32». Settings - Secrets and variables - Actions - Variables
+      - env: {MCR_HEADERS: '${{ secrets.MCR_HEADERS }}', SHOP_SERVERS: '${{ vars.SHOP_SERVERS || 'all' }}'}
         run: python3 cloud/collect.py data
       # один коммит без истории; файлы, которые не изменились, заново не отправляются
       - name: Save to data branch

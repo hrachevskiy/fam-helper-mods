@@ -14,7 +14,7 @@ SRV = os.getenv('SRV_URL', 'https://api.arizona-five.com/launcher/servers')
 UA = 'PrideFamHelper-Cloud (+https://github.com/hrachevskiy/fam-helper-mods)'
 MAIN = 32
 ALL = range(1, 34)
-# чьи лавки собираем: «all», «1,3,32» или пусто (только MAIN). Меняется в настройках репозитория: Variables, SHOP_SERVERS
+# чьи лавки собираем: «all», «1,3,32» или пусто (только MAIN; в cloud.yml по умолчанию стоит all). Меняется в настройках репозитория: Variables, SHOP_SERVERS
 _s = (os.getenv('SHOP_SERVERS') or str(MAIN)).replace(' ', '')
 SHOPS = [MAIN] + [i for i in (ALL if _s == 'all' else [int(x) for x in _s.split(',') if x.isdigit()]) if i != MAIN and i in ALL]
 FULL = 60  # столько сегодняшних лавок хватает, чтобы убрать вчерашние
