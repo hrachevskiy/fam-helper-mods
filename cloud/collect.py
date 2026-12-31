@@ -334,23 +334,44 @@ if not state['map'].get('err'):
     job('maps', 900 if many else 1800, estate(sorted((i for i in ALL if i != MAIN), key=lambda i: load(f'map_{i}.json', {}).get('generatedAt') or '')[:11 if many else 3]))
 
 
-VC_IDS = [int(x) for x in os.getenv('VC_IDS', '200,0,34,101,100,1000,201,99,35').split(',')]
+VC_IDS = os.getenv('VC_IDS', '0,200,vc,Vice-City,100,34,201,1000,99,35,300').split(',')
+VC_VER = 2
+
+
+def level(rows):
+    """Во сколько раз цены этих лавок отличаются от MAIN. В Vice City своя валюта, цены там в десятки раз ниже."""
+    def med(l):
+        d = {}
+        for e in l:
+            for i, v in zip(e.get('item_id_sell') or [], e.get('price_sell') or []):
+                if i and v and v > 0:
+                    d.setdefault(i, []).append(v)
+        return {i: statistics.median(v) for i, v in d.items()}
+    a, b = med(rows), med(load('shops.json', []))
+    k = [a[i] / b[i] for i in a if i in b]
+    return statistics.median(k) if len(k) >= 15 else None
 
 
 def vice():
     """Vice City общий для всех. Под каким номером он у сайта, узнаём один раз: по три попытки за запуск."""
     v = state.setdefault('vcid', {})
+    if v.get('ver') != VC_VER:
+        v.clear()
+        v['ver'] = VC_VER
+        if os.path.exists(f'{OUT}/vc/shops.json'):
+            os.remove(f'{OUT}/vc/shops.json')
     tried = v.setdefault('tried', [])
     left = [v['id']] if v.get('id') is not None else [x for x in VC_IDS if x not in tried][:3]
     new, i, seen = [], None, []
     for i in left:
         new = json.loads(get(f'{LAV}?serverId={i}', {'x-lavka-access-token': token()}))
         ids = sorted({str(e.get('serverId')) for e in new}) if isinstance(new, list) else ['не список']
-        if v.get('id') is not None or new and isinstance(new, list) and not any(x in map(str, ALL) for x in ids):
+        lv = level(new) if isinstance(new, list) and new else None
+        if v.get('id') is not None or lv is not None and lv < 0.3:
             v['id'] = i
             break
         tried.append(i)
-        seen.append(f'{i}: лавок {len(new) if isinstance(new, list) else 0}, чьи {",".join(ids[:3]) or "-"}')
+        seen.append(f'{i}: лавок {len(new) if isinstance(new, list) else 0}, чьи {",".join(ids[:3]) or "-"}, цены x{lv and round(lv, 3)}')
         time.sleep(GAP)
     else:
         v['seen'] = (v.get('seen') or []) + seen
